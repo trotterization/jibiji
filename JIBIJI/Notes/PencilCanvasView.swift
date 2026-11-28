@@ -290,11 +290,13 @@ final class NoteCanvasView: PKCanvasView {
         // fixed distance on screen, so it is added after scaling.
         let zoom = max(zoomScale, 0.01)
         let page = bounds.inset(by: adjustedContentInset).size
-        var pageWidth = page.width
-        var height = page.height * zoom
+        // Zoomed out, the page grows to fill the screen: PencilKit only takes ink inside the content, and outside it the
+        // paper's dots would be drawn at another scale (a visible seam where the zoom-1 page ended).
+        var pageWidth = page.width / min(zoom, 1)
+        var height = max(page.height * zoom, page.height)
         if !drawing.strokes.isEmpty {
             let ink = drawing.bounds
-            if ink.maxX > page.width {
+            if ink.maxX > pageWidth {
                 pageWidth = ink.maxX + Self.trailingInkMargin
             }
             // Notes sit below their ink, so they must be scrollable above the palette too.

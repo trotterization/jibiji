@@ -217,16 +217,36 @@ struct CanvasTests {
         z.canvas.contentSize = CGSize(width: 1, height: 1)
         z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: CGFloat(zoom))
         let page = z.canvas.bounds.inset(by: z.canvas.adjustedContentInset).size
-        // The whole zoomed page can be reached by panning, not just the part that fits the screen.
-        #expect(abs(z.canvas.contentSize.width - page.width * CGFloat(zoom)) < 1)
+        // The whole zoomed page can be reached by panning, not just the part that fits the screen. Zoomed out, the page
+        // fills the screen (#32): ink can go anywhere that is visible, and no edge of a smaller page shows.
+        let onScreen = CGFloat(max(zoom, 1))
+        #expect(abs(z.canvas.contentSize.width - page.width * onScreen) < 1)
         // PencilKit itself keeps contentSize at least the canvas size times the zoom, so height lies between.
-        #expect(z.canvas.contentSize.height >= page.height * CGFloat(zoom) - 1)
-        #expect(z.canvas.contentSize.height <= z.canvas.bounds.height * CGFloat(zoom) + 1)
+        #expect(z.canvas.contentSize.height >= page.height * onScreen - 1)
+        #expect(z.canvas.contentSize.height <= z.canvas.bounds.height * onScreen + 1)
         if zoom > 1 {
             #expect(z.canvas.contentSize.width > page.width && z.canvas.contentSize.height > page.height)
             z.canvas.contentOffset = CGPoint(x: z.canvas.contentSize.width - page.width, y: z.canvas.contentSize.height - page.height)
             #expect(z.canvas.contentOffset.x > 0 && z.canvas.contentOffset.y > 0)
         }
+        withExtendedLifetime(z) {}
+    }
+
+    @Test func zoomedOutTheWholeVisiblePageTakesInkAndSurvivesReopen() throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大", origin: CGPoint(x: 100, y: 200)))
+        z.canvas.setZoomScale(0.5, animated: false)
+        z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: 0.5)
+        let visible = z.canvas.bounds.inset(by: z.canvas.adjustedContentInset).size
+        #expect(z.canvas.contentSize.width >= visible.width - 1 && z.canvas.contentSize.height >= visible.height - 1)
+        // A stroke in the far corner of what is on screen, in page units (twice the zoom-1 page): it is inside the page.
+        let corner = CGPoint(x: visible.width / 0.5 - 40, y: visible.height / 0.5 - 40)
+        let stroke = SyntheticInk.drawing(writing: "十", origin: corner, glyphSize: 30).strokes
+        let written = PKDrawing(strokes: z.canvas.drawing.strokes + stroke)
+        z.canvas.setModelDrawing(written)
+        #expect(written.bounds.maxX * 0.5 <= z.canvas.contentSize.width + 1)
+        #expect(written.bounds.maxY * 0.5 <= z.canvas.contentSize.height + 1)
+        let reopened = try PKDrawing(data: written.dataRepresentation())
+        #expect(reopened.strokes.count == written.strokes.count)
         withExtendedLifetime(z) {}
     }
 
