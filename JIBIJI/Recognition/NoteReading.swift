@@ -66,8 +66,7 @@ enum NoteReading {
                 let words = rowWords(in: reading.text)
                 guard words.count == row.cells.count, zip(row.cells, words).allSatisfy({ cell, word in
                     guard let own = ownReads[cell.strokeIndices] else { return true }
-                    let seen = [own.text] + own.readings + own.evidence.map(\.text)
-                    return seen.contains { !$0.isEmpty && containsHanzi($0) == FieldValidation.isHanzi(word) }
+                    return rowWord(word, fits: [own.text] + own.readings + own.evidence.map(\.text))
                 }) else { continue }
                 for (cell, word) in zip(row.cells, words) { wordForCell[cell.strokeIndices] = .init(text: word, engine: reading.engine, scope: .cell) }
                 break
@@ -153,6 +152,15 @@ enum NoteReading {
         }
         if !current.isEmpty { words.append(current) }
         return words
+    }
+
+    /// Whether a word of the row reading can be what a cell's own readers saw: Hanzi for a cell read as Hanzi, letters for
+    /// a cell read as letters. A speck or a dash, read only as `-` or `·`, is never given a syllable (`xī`) from the row.
+    static func rowWord(_ word: String, fits seen: [String]) -> Bool {
+        let hanzi = FieldValidation.isHanzi(word)
+        return seen.contains { text in
+            hanzi ? containsHanzi(text) : !containsHanzi(text) && text.unicodeScalars.contains { CharacterSet.letters.contains($0) }
+        }
     }
 
     private static func containsHanzi(_ text: String) -> Bool {

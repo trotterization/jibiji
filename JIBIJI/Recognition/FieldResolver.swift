@@ -239,6 +239,14 @@ enum FieldResolver {
                                            sources: hanzi.filter { $0.text == only }.map(\.source))
             }
         }
+        // One run of writing that the layout split into English then Pinyin (`eve xí` for `xué xí`): when no reader's own
+        // reading of that ink holds English, the layout's English is one reader's garble of the Pinyin, not a gloss.
+        if let e = entry.english, e.strokeIndices == entry.pinyin?.strokeIndices,
+           !english.isEmpty, english.allSatisfy({ independent([$0.source]) == 0 }) {
+            note("English from the layout ignored (no reader read English in this ink): “\(english[0].text)”")
+            english = []
+            misfiled = true
+        }
         var englishField = pickEnglish(english, entry: entry, hanzi: finalHanzi.value, vocabulary: vocabulary, note: note)
         // If every English reading was really Pinyin, nothing English was written.
         if misfiled, english.isEmpty { englishField = .absent }
