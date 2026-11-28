@@ -11,6 +11,9 @@ struct FlashcardDraft: Codable, Equatable, Sendable {
     var kind: FlashcardKind
     var sourceText: String
     var needsReview: Bool
+    /// The card carries Pinyin, tones or a meaning the student did not write (a dictionary fill). The page then offers
+    /// the same fill as a suggestion beside the note, so the card never knows something the page does not show.
+    var filled = false
 }
 
 /// Deterministic, offline extraction from ONE recognized line. Abstains (nil) rather than inventing content.
@@ -98,7 +101,13 @@ enum FlashcardExtractor {
                 return nil
             }
         }
-        return FlashcardDraft(front: hanzi, back: back, kind: .vocabulary, sourceText: line.rawText, needsReview: review)
+        func plain(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace } }
+        let writtenPinyin = resolved.pinyin.isUsable ? resolved.pinyin.value : nil
+        let pinyinFilled = pinyin.map { card in writtenPinyin.map { plain($0) != plain(card) } ?? true } ?? false
+        let glossFilled = !(resolved.english.isUsable && resolved.english.value != nil)
+        var draft = FlashcardDraft(front: hanzi, back: back, kind: .vocabulary, sourceText: line.rawText, needsReview: review)
+        draft.filled = pinyinFilled || glossFilled
+        return draft
     }
 
     // MARK: - Labels

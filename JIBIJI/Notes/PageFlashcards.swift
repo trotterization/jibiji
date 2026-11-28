@@ -70,6 +70,11 @@ final class PageFlashcards {
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     /// The app's cards take tones from the bundled dictionary; tests with injected readers keep the small starter list.
     @ObservationIgnored var usesDictionary = false
+    /// Called after a read with the lines whose cards were filled from the dictionary (tones, Pinyin or a meaning the student
+    /// did not write), while the ink is still the ink that was read. The page offers each fill as a suggestion.
+    @ObservationIgnored var onFilled: (([RecognizedLine]) -> Void)?
+    /// Bounds of the lines the last merge filled in.
+    @ObservationIgnored private var filledBounds: [CGRect] = []
 
     init(pageID: String, store: NoteStore, reader: any InkLineReader = PencilInkLineReader(mode: .primaryOnly)) {
         self.pageID = pageID
@@ -174,6 +179,8 @@ final class PageFlashcards {
             switch result {
             case .success(let lines):
                 let added = early + self.merge(lines: lines, digest: digest, corrections: corrections, drawing: readable)
+                let filled = lines.filter { line in self.filledBounds.contains(line.bounds) }
+                if !filled.isEmpty { self.onFilled?(filled) }
                 // Don't overwrite a save error from the merge.
                 if let loadError = self.loadError {
                     self.status = .message(loadError)
@@ -223,6 +230,7 @@ final class PageFlashcards {
                     ?? Set(InkSelection.indices(in: drawing!, bounds: line.bounds).map { pageIDs[$0] })
             } : []
         skippedNotes = 0
+        filledBounds = []
         var added = 0
         var claimedLines = Set<Int>()
         var activeNotes = Set<UUID>()
@@ -247,7 +255,18 @@ final class PageFlashcards {
                 && !(note.sourceStrokeIDs ?? []).isEmpty && Set(note.sourceStrokeIDs ?? []).isSubset(of: pageIDSet)
             guard let line = match.map({ lines[$0] })
                     ?? (inkUnchanged ? RecognizedLine(text: note.recognizedText, bounds: note.anchor) : nil) else { continue }
-            guard let r = Self.resolve(note, line: line, vocabulary: vocabulary) else {
+            // A note that only added what was missing (`(hǎoxiàng)` beside the student's own English) holds no English. Its card
+            // already does, read from the student's writing: that meaning stays, and the note supplies the rest.
+            var resolved = Self.resolve(note, line: line, vocabulary: vocabulary)
+            if resolved == nil, note.gloss == nil, let hanzi = note.hanzi, !hanzi.isEmpty,
+               let card = cards.first(where: { card in
+                   card.status != .discarded && card.front == hanzi
+                       && (card.correction?.annotationID == note.id || (card.correction == nil && Self.overlap(card.sourceBounds, note.anchor) > 0))
+               }) {
+                let meaning = card.back.components(separatedBy: " — ").last ?? card.back
+                if !meaning.isEmpty { resolved = (hanzi, note.pinyin, meaning) }
+            }
+            guard let r = resolved else {
                 skippedNotes += 1   // an accepted note with no usable English: say so rather than drop it silently
                 continue
             }
@@ -261,6 +280,9 @@ final class PageFlashcards {
                 ?? cards.indices.first { !usedCards.contains(cards[$0].id) && cards[$0].correction?.slot == slot }
                 ?? cards.indices.first { !usedCards.contains(cards[$0].id) && cards[$0].correction == nil && cards[$0].sourceText == line.rawText }
                 ?? cards.indices.first { !usedCards.contains(cards[$0].id) && (cards[$0].dedupeKey ?? Self.dedupeKey(front: cards[$0].front, back: cards[$0].back, kind: cards[$0].kind)) == key }
+                // The card read from this note's ink before it was accepted (its fill shown as the suggestion): same Hanzi, same place.
+                ?? cards.indices.first { !usedCards.contains(cards[$0].id) && cards[$0].correction == nil && cards[$0].front == r.hanzi
+                    && Self.overlap(cards[$0].sourceBounds, note.anchor) > 0 }
             guard let i else {
                 let card = PageFlashcard(id: UUID(), front: r.hanzi, back: back, kind: .vocabulary, sourceText: line.rawText,
                                          needsReview: false, sourceBounds: line.bounds, inkDigest: digest,
@@ -324,7 +346,9 @@ final class PageFlashcards {
             draft.sourceText = line.rawText
             draft.needsReview = draft.needsReview || line.needsReview
             let key = Self.dedupeKey(front: draft.front, back: draft.back, kind: draft.kind)
-            if let i = cards.firstIndex(where: { ($0.dedupeKey ?? Self.dedupeKey(front: $0.front, back: $0.back, kind: $0.kind)) == key }) {
+            let existing = cards.firstIndex(where: { ($0.dedupeKey ?? Self.dedupeKey(front: $0.front, back: $0.back, kind: $0.kind)) == key })
+            if draft.filled, existing.map({ cards[$0].status != .discarded }) ?? true { filledBounds.append(line.bounds) }
+            if let i = existing {
                 // Same card seen again: keep edits, re-anchor to this ink.
                 if line.needsReview, cards[i].status != .discarded {
                     // The readings of this ink now disagree: flag it, and an approved card must be approved again.
@@ -350,6 +374,19 @@ final class PageFlashcards {
         }
         save()
         return added
+    }
+
+    /// Accepted notes changed (accepted, replaced, undone): the cards already made follow them at once, without reading the page
+    /// again. A card filled from the dictionary becomes the accepted note's card, and its review flag clears. Nothing happens
+    /// on a page with no cards yet: cards are only made when asked for.
+    func notesChanged(_ annotations: [AcceptedAnnotation], drawing: PKDrawing) {
+        guard !cards.isEmpty, let digest = currentDigest else { return }
+        let present = Set(drawing.strokes.map(InkSelection.identity))
+        let corrections = annotations.filter {
+            $0.replacement?.isInline == true ? PageSuggestionModel.isCurrent($0, strokeIDs: present) : PageSuggestionModel.isVisible($0, in: drawing)
+        }
+        guard !corrections.isEmpty else { return }
+        merge(lines: [], digest: digest, corrections: corrections, drawing: PageSuggestionModel.readableInk(drawing, excluding: annotations))
     }
 
     /// Approved correction-backed cards whose note is no longer on the page go back to flagged drafts,

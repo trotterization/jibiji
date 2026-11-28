@@ -81,6 +81,15 @@ final class NotePageModel {
         notice = opened.notice
         // Seed the digest so saved cards read as current until the ink changes.
         flashcards.inkChanged(opened.drawing)
+        // What a card fills in from the dictionary is offered on the page too, and an accepted note drives its card.
+        flashcards.onFilled = { [weak self] lines in
+            guard let self else { return }
+            self.suggestions.offer(lines, drawing: self.drawing)
+        }
+        suggestions.onNotesChanged = { [weak self] in
+            guard let self else { return }
+            self.flashcards.notesChanged(self.suggestions.annotations, drawing: self.drawing)
+        }
     }
 
     var isEditable: Bool {
@@ -152,6 +161,7 @@ final class NotePageModel {
         updated.insert(contentsOf: replacement.strokes, at: min(indices[0], updated.count))
         drawingDidChange(PKDrawing(strokes: updated))
         suggestions.keepUnchangedPending(remaining, excluding: sourceBounds.union(replacement.bounds))
+        flashcards.notesChanged(suggestions.annotations, drawing: drawing)
         saveIfNeeded()
         return true
     }
@@ -170,6 +180,7 @@ final class NotePageModel {
         let gone = Set(removed)
         drawingDidChange(PKDrawing(strokes: drawing.strokes.enumerated().filter { !gone.contains($0.offset) }.map(\.element) + plan.added))
         suggestions.keepUnchangedPending(remaining, excluding: bounds)
+        flashcards.notesChanged(suggestions.annotations, drawing: drawing)
         saveIfNeeded()
         return true
     }
