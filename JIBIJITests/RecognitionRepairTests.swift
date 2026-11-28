@@ -265,5 +265,36 @@ struct RecognitionRepairTests {
         let resolved = FieldResolver.resolve(entry: shiEntry("She"), readings: readings)
         #expect(resolved.english.value == "She")
     }
+
+    // MARK: - Standalone toned Pinyin, one reader garbling it: readings of a handwritten `xué xí`
+
+    @Test func pinyinOneReaderGarbledIsNotEnglish() throws {
+        let box = CGRect(x: 0, y: 0, width: 200, height: 50)
+        // The layout filed the first reader's `eve xí` as English then Pinyin, on the same strokes.
+        let entry = NoteGrouping.Entry(pinyin: .init(text: "xí", cellText: "eve xí", strokeIndices: Array(0..<9), bounds: box),
+                                       english: .init(text: "eve", cellText: "eve xí", strokeIndices: Array(0..<9), bounds: box),
+                                       arrangement: .single, uncertainty: [])
+        var readings: [NoteEvidence.Reading] = []
+        for scope in [NoteEvidence.Scope.cell, .entry] {
+            readings += [.init(text: "eve xí", engine: .pencilKit, scope: scope), .init(text: "x√e xi", engine: .paddleServer, scope: scope),
+                         .init(text: "xúe xí", engine: .paddle, scope: scope)]
+            readings += ["xút xí", "xúe xī"].map { .init(text: $0, engine: .paddle, scope: scope, alternate: true) }
+        }
+        let resolved = FieldResolver.resolve(entry: entry, readings: readings)
+        print(resolved.diagnostics.joined(separator: "\n"))
+        #expect(resolved.pinyin.value.map { FieldValidation.letters(FieldValidation.words($0)) } == "xuexi")
+        #expect(resolved.english.value == nil)
+        #expect(!FieldValidation.isEnglish("x√e xi", hanzi: nil, vocabulary: .standard))
+        let lexicon = try #require(Lexicon.shared)
+        let vocabulary = StarterVocabulary(entries: StarterVocabulary.standard.entries, lexicon: lexicon)
+        #expect(vocabulary.proposal(forRecognizedText: resolved.cleanText, latinIsPinyin: true)?.candidates.first?.hanzi == "学习")
+    }
+
+    @Test func aRowSyllableIsNeverGivenToASpeck() {
+        #expect(!NoteReading.rowWord("xī", fits: ["-", "■", "·"]))
+        #expect(NoteReading.rowWord("xī", fits: ["-", "xi"]))
+        #expect(NoteReading.rowWord("好", fits: ["好"]))
+        #expect(!NoteReading.rowWord("好", fits: ["hao"]))
+    }
 }
 

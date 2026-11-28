@@ -57,6 +57,21 @@ struct NoteGroupingTests {
         #expect(result[1].arrangement == .sideBySide)
     }
 
+    @Test func aLoneSyllableBelowTonedPinyinIsItsOwnNote() {
+        // `mā má mǎ mà` on one line and a taller `ha` on the line below, at handwritten sizes.
+        func cell(_ strokes: [Int], _ rect: CGRect, _ column: Int) -> NoteLayout.CellCandidate {
+            .init(strokeIndices: strokes, bounds: rect, column: column, scale: rect.height, gapBefore: nil)
+        }
+        let readings: [NoteGrouping.Reading] = [
+            .init(cell: cell([0, 1], CGRect(x: 268, y: 221, width: 87, height: 69), 0), text: "mā"),
+            .init(cell: cell([2, 3], CGRect(x: 416, y: 199, width: 78, height: 74), 1), text: "má"),
+            .init(cell: cell([4, 5], CGRect(x: 541, y: 192, width: 199, height: 87), 2), text: "mǎ mà"),
+            .init(cell: cell([6, 7, 8], CGRect(x: 299, y: 362, width: 88, height: 104), 0), text: "ha"),
+        ]
+        let result = NoteGrouping.entries(from: readings)
+        #expect(!result.contains { $0.strokeIndices.contains(0) && $0.strokeIndices.contains(6) })
+    }
+
     @Test func pinyinAboveHanziAndEnglishBelowFormOneStackedEntry() {
         let strokes = ink("一二", x: 90, y: 100, size: 22) + ink("大人", x: 80, y: 128, size: 64) + ink("一二", x: 90, y: 200, size: 22)
         let result = entries(strokes, ["fùzé", "负责", "to be responsible for"])

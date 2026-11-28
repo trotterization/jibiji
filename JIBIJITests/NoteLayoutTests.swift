@@ -82,4 +82,31 @@ struct NoteLayoutTests {
         #expect(rows.flatMap(\.cells).flatMap(\.strokeIndices).sorted() == Array(drawing.strokes.indices))
         #expect(drawing.dataRepresentation() == before)
     }
+
+    @Test func liftedToneMarksOverTwoSyllablesStayWithTheirLetters() {
+        // `xué xí` with both marks lifted a little above the letters, at a handwritten size.
+        let letters = [CGRect(x: 406, y: 325, width: 20, height: 29), CGRect(x: 406, y: 326, width: 22, height: 26),
+                       CGRect(x: 434, y: 324, width: 18, height: 29), CGRect(x: 457, y: 323, width: 24, height: 31),
+                       CGRect(x: 509, y: 328, width: 20, height: 21), CGRect(x: 500, y: 325, width: 29, height: 30),
+                       CGRect(x: 543, y: 325, width: 6, height: 24)]
+        let marks = [CGRect(x: 461, y: 298, width: 23, height: 14), CGRect(x: 544, y: 302, width: 21, height: 15)]
+        let rows = NoteLayout.candidates(rects: letters + marks)
+        #expect(rows.count == 1)
+        #expect(rows.first?.strokeIndices.count == 9)
+    }
+
+    @Test func aStrayDotFarFromTheWritingDoesNotStretchARow() {
+        let letters = [CGRect(x: 268, y: 248, width: 48, height: 42), CGRect(x: 318, y: 250, width: 37, height: 32)]
+        let below = [CGRect(x: 299, y: 362, width: 40, height: 104), CGRect(x: 351, y: 421, width: 36, height: 43)]
+        let dot = CGRect(x: 124, y: 349, width: 3, height: 2)
+        let rows = NoteLayout.candidates(rects: letters + below + [dot])
+        #expect(rows.allSatisfy { !$0.strokeIndices.contains(4) || $0.strokeIndices == [4] })
+        #expect(rows.contains { $0.strokeIndices == [0, 1] })
+    }
+
+    @Test func aRowOfSmallLettersAboveHanziIsNotTakenForMarks() {
+        let small = ink("一二", x: 90, y: 100, size: 22)
+        let hanzi = ink("大人", x: 80, y: 128, size: 64)
+        #expect(candidates(small + hanzi).count == 2)
+    }
 }

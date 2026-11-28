@@ -158,8 +158,10 @@ enum FieldValidation {
         // At least one word must be a real English word (iOS's on-device spell checker, or a starter-vocabulary gloss).
         // `hho xiang` is a garbled romanization, not English; an English note has English words in it.
         let alphabetic = words.filter { $0.allSatisfy(\.isLetter) }
-        guard !alphabetic.isEmpty else { return true }   // digits and symbols only (`(1)`, `~ like`): nothing to disprove
-        return alphabetic.filter { isEnglishWord($0, vocabulary: vocabulary) }.count * 2 > alphabetic.count
+        // A symbol inside a word (`x√e`) is a recognizer's garble of handwriting, not English, and it counts against.
+        let garbled = words.filter { $0.contains(where: \.isLetter) && $0.contains { !$0.isLetter && !$0.isNumber && !"'’-".contains($0) } }
+        guard !alphabetic.isEmpty else { return garbled.isEmpty }   // digits and symbols only (`(1)`, `~ like`): nothing to disprove
+        return alphabetic.filter { isEnglishWord($0, vocabulary: vocabulary) }.count * 2 > alphabetic.count + garbled.count
     }
 
     private static let cacheLock = NSLock()
