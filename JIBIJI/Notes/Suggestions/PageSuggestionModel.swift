@@ -391,6 +391,8 @@ final class PageSuggestionModel {
     @ObservationIgnored private var canSave = true
     /// Exposed so tests can wait for a request.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
+    /// Accepted notes changed (accepted, replaced, moved, undone, removed). The page keeps its cards in step.
+    @ObservationIgnored var onNotesChanged: (() -> Void)?
 
     init(
         pageID: String,
@@ -533,107 +535,9 @@ final class PageSuggestionModel {
             #if DEBUG
             DebugTrace.log("crosscheck done lines=\(lines.count)")
             #endif
-            var unmatched: [String] = []
-            var unreadable: [String] = []
-            // Which accepted notes still have their source on the page, decided once (not per line).
-            let readableIDs = lines.contains { $0.strokeIndices != nil } ? readable.strokes.map(InkSelection.identity) : []
-            // (`strokeIDs` exists whenever any note is a replacement.)
-            let ids = strokeIDs ?? []
-            let visibleNotes = annotations.filter { note in
-                guard let replacement = note.replacement else { return Self.isVisible(note, in: drawing) }
-                return ids.indices.contains { replacement.replacementStrokeIDs.contains(ids[$0]) && !drawing.strokes[$0].renderBounds.isEmpty }
-            }
-            pending = lines.compactMap { line in
-                var proposal: SuggestionProposal
-                var seen = Set<String>()
-                // Only a vocabulary entry proposes a completion, from the note's validated text. Raw OCR readings are
-                // never offered as words, alternatives or replacement text; they stay in `line.resolved.diagnostics`.
-                // Whether the Latin text is the note's Pinyin: English-only notes are never looked up as Pinyin (`like`).
-                let latinIsPinyin: Bool? = line.resolved.flatMap { resolved -> Bool? in
-                    guard resolved.pinyin.isUsable else { return false }
-                    return resolved.english.isUsable ? nil : true
-                }
-                let known = vocabulary.proposal(forRecognizedText: line.text, latinIsPinyin: latinIsPinyin)
-                // Pinyin was written (so the note is more than bare Hanzi) but the match above did not use it: the Hanzi
-                // alone matched. The readers' Pinyin guesses may be close to a longer dictionary word that begins with the Hanzi.
-                let pinyinWritten = line.resolved.map { $0.pinyin.status != .absent } ?? false
-                // With no Hanzi, only readings that are shaped like Pinyin count, and at least one must carry a tone mark:
-                // an English word never reaches the dictionary as Pinyin.
-                var evidence = line.resolved?.latinEvidence ?? []
-                if StarterVocabulary.hanziRuns(in: line.text).isEmpty,
-                   line.resolved.map({ $0.pinyin.status == .absent || $0.english.isUsable }) == true {
-                    // No Hanzi, and either no Pinyin was written or the note's English was read: nothing to repair.
-                    evidence = []
-                } else if StarterVocabulary.hanziRuns(in: line.text).isEmpty {
-                    evidence = evidence.filter { text in
-                        let words = FieldValidation.words(text)
-                        return !words.isEmpty && words.allSatisfy { FieldValidation.kind(of: $0) != .english }
-                    }
-                    if !evidence.contains(where: { $0 != $0.folding(options: .diacriticInsensitive, locale: nil) }) { evidence = [] }
-                }
-                let repaired = (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
-                    ? vocabulary.repairedProposal(forRecognizedText: line.text, latinEvidence: evidence,
-                                                  writtenPinyin: line.resolved?.pinyin.value,
-                                                  writtenEnglish: line.resolved.flatMap { $0.english.isUsable ? $0.english.value : nil }) : nil
-                #if DEBUG
-                DebugTrace.log("decide text=“\(line.text)” source=“\(line.sourceText ?? "-")” pinyinStatus=\(line.resolved?.pinyin.status.rawValue ?? "nil") evidence=\(line.resolved?.latinEvidence.count ?? -1) known=\(known?.candidates.map { $0.hanzi + " " + $0.pinyin } ?? []) knownPinyinWritten=\(known?.pinyinAlreadyWritten ?? false) repaired=\(repaired?.candidates.map { $0.hanzi + " " + $0.pinyin } ?? [])")
-                #endif
-                if let repaired {
-                    proposal = repaired
-                } else if let known {
-                    proposal = known
-                } else if let phrase = line.resolved.flatMap({ vocabulary.phraseProposal(for: $0) }) {
-                    proposal = phrase
-                } else {
-                    // Say what could not be settled rather than guess or stay silent.
-                    if let doubt = line.resolved?.reviewNote {
-                        unreadable.append((line.resolved?.hanzi.value).map { "Nothing to suggest for \($0). \(doubt)" } ?? doubt)
-                    }
-                    let runs = StarterVocabulary.hanziRuns(in: line.text)
-                    let known = vocabulary.entries.contains { runs.contains($0.hanzi) }
-                    if !runs.isEmpty, !known, ReadingValidation.isWellFormed(line.text) { unmatched.append(line.text) }
-                    return nil
-                }
-                // A grouped note names its own strokes; a line read by bounds alone takes those inside its bounds.
-                let sourceIDs: Set<String> = line.strokeIndices.map { indices in
-                    Set(indices.filter(readable.strokes.indices.contains).map { readableIDs[$0] })
-                } ?? Set(InkSelection.indices(in: readable, bounds: line.bounds).map { InkSelection.identity(readable.strokes[$0]) })
-                // The same source as an accepted note: by the exact original strokes, or (older notes) by the text read.
-                let alreadyAccepted = visibleNotes.contains { note in
-                    // Exact source strokes decide when known: an added, erased or moved stroke is a source change, even
-                    // if the recognizer happens to read the same text (so it is evaluated again). Older notes have
-                    // only the text to go on.
-                    if note.replacement == nil, let ids = note.sourceStrokeIDs, !ids.isEmpty { return Set(ids) == sourceIDs }
-                    return line.wasRead(as: note.recognizedText) && note.anchor.intersects(line.bounds)
-                }
-                if alreadyAccepted { return nil }
-                // Two recognizers read the Latin part differently: it may be a misread, not the student's slip.
-                var readingNote = line.reviewNote
-                var suppressInk = line.inkEditSuppressed
-                // A dictionary-repaired suggestion previews the exact text it would write, and Restore brings the ink back,
-                // so it may replace when the Hanzi is solid. The caveat names what was repaired; the readers' own doubt is
-                // already in it, so it is not shown twice.
-                if proposal.pinyinFromDictionary, line.resolved?.hanzi.status == .confirmed {
-                    suppressInk = false
-                    readingNote = nil
-                }
-                // The readers agree on the Pinyin as written and only its tone marks differ from the dictionary's.
-                if case .wrongTones = proposal.pinyinState, line.resolved?.pinyin.status == .confirmed,
-                   line.resolved?.hanzi.status == .confirmed {
-                    proposal.correctsConfirmedPinyin = true
-                    suppressInk = false
-                }
-                if readingNote == nil, let source = line.sourceText,
-                   StarterVocabulary.latinTokenPairs(source).map(\.raw) != StarterVocabulary.latinTokenPairs(line.text).map(\.raw) {
-                    readingNote = "Two readings of this ink disagree on the Pinyin, so it is uncertain. Check it. Your ink is unchanged."
-                    suppressInk = true
-                }
-                return PendingSuggestion(revision: revision, anchor: line.bounds, recognizedText: line.text,
-                                         sourceText: line.sourceText, proposal: proposal,
-                                         sourceStrokeIDs: sourceIDs,
-                                         fieldInk: Self.fieldInk(of: line, ids: readableIDs),
-                                         readingNote: readingNote, inkEditSuppressed: suppressInk)
-            }
+            let decided = decide(lines, drawing: drawing, strokeIDs: strokeIDs, readable: readable)
+            pending = decided.pending
+            let unreadable = decided.unreadable, unmatched = decided.unmatched
             // Only when nothing else was offered, so it never sits beside working suggestions looking like a failure.
             #if DEBUG
             DebugTrace.log("pending=\(pending.count) unreadable=\(unreadable.count) unmatched=\(unmatched.count)")
@@ -651,6 +555,130 @@ final class PageSuggestionModel {
                 status = pending.isEmpty ? .message("No clear reading found. Try a smaller group of words or clearer spacing. Your ink is unchanged.") : .idle
             }
         }
+    }
+
+    /// Suggest's decision for each read note: what to offer, or why nothing. `drawing` is the full page (for note
+    /// visibility); `readable` is what was read (for source strokes). Used by Suggest and for the fills Cards made.
+    private func decide(_ lines: [RecognizedLine], drawing: PKDrawing, strokeIDs: [String]?, readable: PKDrawing)
+        -> (pending: [PendingSuggestion], unreadable: [String], unmatched: [String]) {
+        var unmatched: [String] = []
+        var unreadable: [String] = []
+        // Which accepted notes still have their source on the page, decided once (not per line).
+        let readableIDs = lines.contains { $0.strokeIndices != nil } ? readable.strokes.map(InkSelection.identity) : []
+        // (`strokeIDs` exists whenever any note is a replacement.)
+        let ids = strokeIDs ?? []
+        let visibleNotes = annotations.filter { note in
+            guard let replacement = note.replacement else { return Self.isVisible(note, in: drawing) }
+            return ids.indices.contains { replacement.replacementStrokeIDs.contains(ids[$0]) && !drawing.strokes[$0].renderBounds.isEmpty }
+        }
+        let pending: [PendingSuggestion] = lines.compactMap { line in
+            var proposal: SuggestionProposal
+            var seen = Set<String>()
+            // Only a vocabulary entry proposes a completion, from the note's validated text. Raw OCR readings are
+            // never offered as words, alternatives or replacement text; they stay in `line.resolved.diagnostics`.
+            // Whether the Latin text is the note's Pinyin: English-only notes are never looked up as Pinyin (`like`).
+            let latinIsPinyin: Bool? = line.resolved.flatMap { resolved -> Bool? in
+                guard resolved.pinyin.isUsable else { return false }
+                return resolved.english.isUsable ? nil : true
+            }
+            let known = vocabulary.proposal(forRecognizedText: line.text, latinIsPinyin: latinIsPinyin)
+            // Pinyin was written (so the note is more than bare Hanzi) but the match above did not use it: the Hanzi
+            // alone matched. The readers' Pinyin guesses may be close to a longer dictionary word that begins with the Hanzi.
+            let pinyinWritten = line.resolved.map { $0.pinyin.status != .absent } ?? false
+            // With no Hanzi, only readings that are shaped like Pinyin count, and at least one must carry a tone mark:
+            // an English word never reaches the dictionary as Pinyin.
+            var evidence = line.resolved?.latinEvidence ?? []
+            if StarterVocabulary.hanziRuns(in: line.text).isEmpty,
+               line.resolved.map({ $0.pinyin.status == .absent || $0.english.isUsable }) == true {
+                // No Hanzi, and either no Pinyin was written or the note's English was read: nothing to repair.
+                evidence = []
+            } else if StarterVocabulary.hanziRuns(in: line.text).isEmpty {
+                evidence = evidence.filter { text in
+                    let words = FieldValidation.words(text)
+                    return !words.isEmpty && words.allSatisfy { FieldValidation.kind(of: $0) != .english }
+                }
+                if !evidence.contains(where: { $0 != $0.folding(options: .diacriticInsensitive, locale: nil) }) { evidence = [] }
+            }
+            let repaired = (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
+                ? vocabulary.repairedProposal(forRecognizedText: line.text, latinEvidence: evidence,
+                                              writtenPinyin: line.resolved?.pinyin.value,
+                                              writtenEnglish: line.resolved.flatMap { $0.english.isUsable ? $0.english.value : nil }) : nil
+            #if DEBUG
+            DebugTrace.log("decide text=“\(line.text)” source=“\(line.sourceText ?? "-")” pinyinStatus=\(line.resolved?.pinyin.status.rawValue ?? "nil") evidence=\(line.resolved?.latinEvidence.count ?? -1) known=\(known?.candidates.map { $0.hanzi + " " + $0.pinyin } ?? []) knownPinyinWritten=\(known?.pinyinAlreadyWritten ?? false) repaired=\(repaired?.candidates.map { $0.hanzi + " " + $0.pinyin } ?? [])")
+            #endif
+            if let repaired {
+                proposal = repaired
+            } else if let known {
+                proposal = known
+            } else if let phrase = line.resolved.flatMap({ vocabulary.phraseProposal(for: $0) }) {
+                proposal = phrase
+            } else {
+                // Say what could not be settled rather than guess or stay silent.
+                if let doubt = line.resolved?.reviewNote {
+                    unreadable.append((line.resolved?.hanzi.value).map { "Nothing to suggest for \($0). \(doubt)" } ?? doubt)
+                }
+                let runs = StarterVocabulary.hanziRuns(in: line.text)
+                let known = vocabulary.entries.contains { runs.contains($0.hanzi) }
+                if !runs.isEmpty, !known, ReadingValidation.isWellFormed(line.text) { unmatched.append(line.text) }
+                return nil
+            }
+            // A grouped note names its own strokes; a line read by bounds alone takes those inside its bounds.
+            let sourceIDs: Set<String> = line.strokeIndices.map { indices in
+                Set(indices.filter(readable.strokes.indices.contains).map { readableIDs[$0] })
+            } ?? Set(InkSelection.indices(in: readable, bounds: line.bounds).map { InkSelection.identity(readable.strokes[$0]) })
+            // The same source as an accepted note: by the exact original strokes, or (older notes) by the text read.
+            let alreadyAccepted = visibleNotes.contains { note in
+                // Exact source strokes decide when known: an added, erased or moved stroke is a source change, even
+                // if the recognizer happens to read the same text (so it is evaluated again). Older notes have
+                // only the text to go on.
+                if note.replacement == nil, let ids = note.sourceStrokeIDs, !ids.isEmpty { return Set(ids) == sourceIDs }
+                return line.wasRead(as: note.recognizedText) && note.anchor.intersects(line.bounds)
+            }
+            if alreadyAccepted { return nil }
+            // Two recognizers read the Latin part differently: it may be a misread, not the student's slip.
+            var readingNote = line.reviewNote
+            var suppressInk = line.inkEditSuppressed
+            // A dictionary-repaired suggestion previews the exact text it would write, and Restore brings the ink back,
+            // so it may replace when the Hanzi is solid. The caveat names what was repaired; the readers' own doubt is
+            // already in it, so it is not shown twice.
+            if proposal.pinyinFromDictionary, line.resolved?.hanzi.status == .confirmed {
+                suppressInk = false
+                readingNote = nil
+            }
+            // The readers agree on the Pinyin as written and only its tone marks differ from the dictionary's.
+            if case .wrongTones = proposal.pinyinState, line.resolved?.pinyin.status == .confirmed,
+               line.resolved?.hanzi.status == .confirmed {
+                proposal.correctsConfirmedPinyin = true
+                suppressInk = false
+            }
+            if readingNote == nil, let source = line.sourceText,
+               StarterVocabulary.latinTokenPairs(source).map(\.raw) != StarterVocabulary.latinTokenPairs(line.text).map(\.raw) {
+                readingNote = "Two readings of this ink disagree on the Pinyin, so it is uncertain. Check it. Your ink is unchanged."
+                suppressInk = true
+            }
+            return PendingSuggestion(revision: revision, anchor: line.bounds, recognizedText: line.text,
+                                     sourceText: line.sourceText, proposal: proposal,
+                                     sourceStrokeIDs: sourceIDs,
+                                     fieldInk: Self.fieldInk(of: line, ids: readableIDs),
+                                     readingNote: readingNote, inkEditSuppressed: suppressInk)
+        }
+        return (pending, unreadable, unmatched)
+    }
+
+    /// Offers suggestions for notes Cards filled in from the dictionary, exactly as Suggest would for them, beside any already
+    /// showing. `lines` are what Cards read from the current ink; nothing is read again.
+    func offer(_ lines: [RecognizedLine], drawing: PKDrawing) {
+        guard status != .checking, !lines.isEmpty else { return }
+        let strokeIDs = annotations.contains { $0.replacement != nil } ? drawing.strokes.map(InkSelection.identity) : nil
+        let readable = Self.readableInk(drawing, strokeIDs: strokeIDs, excluding: annotations)
+        let decided = decide(RecognitionCrossCheck.resolve(lines, vocabulary: vocabulary), drawing: drawing, strokeIDs: strokeIDs, readable: readable)
+        let showing = Set(pending.map(\.sourceStrokeIDs))
+        let new = decided.pending.filter { !showing.contains($0.sourceStrokeIDs) }
+        #if DEBUG
+        DebugTrace.log("offer from cards lines=\(lines.count) new=\(new.count)")
+        #endif
+        pending += new
+        if !new.isEmpty { status = .idle }
     }
 
     /// The strokes of each field of a grouped note, by identity.
@@ -723,6 +751,7 @@ final class PageSuggestionModel {
             undoStack.append(note.id)
             pending.removeAll { $0.id == item.id }
             storageProblem = nil
+            onNotesChanged?()
             return true
         } catch {
             storageProblem = "The replacement couldn't be saved. Your original writing is unchanged."
@@ -802,6 +831,7 @@ final class PageSuggestionModel {
         do {
             try store.save(annotations, pageID: pageID)
             storageProblem = nil
+            onNotesChanged?()
         } catch {
             storageProblem = "Suggestions couldn't be saved: \(error.localizedDescription)"
             Logger.notes.error("Couldn't save annotations for \(self.pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
