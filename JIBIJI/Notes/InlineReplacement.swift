@@ -356,6 +356,18 @@ enum InlineReplacement {
                     }
                     wrong.append(old)
                 }
+                // An i that gets a mark loses its dot: í has none. A dot is a tiny stroke over the letter; the readers saw no tone
+                // there, so it was never taken for a mark.
+                if have[index].tone == nil, want[index].tone != nil, want[index].base == "i" {
+                    let slack = 0.3 * (right - left)
+                    let taken = Set(wrong.map(InkSelection.identity))
+                    let dot = group.strokes.filter { stroke in
+                        let r = pathBounds([stroke])
+                        return !taken.contains(InkSelection.identity(stroke)) && max(r.width, r.height) <= 0.35 * em
+                            && r.maxY < baseline - 0.3 * em && r.midX >= left - slack && r.midX <= right + slack
+                    }.min { abs(pathBounds([$0]).midX - (left + right) / 2) < abs(pathBounds([$1]).midX - (left + right) / 2) }
+                    if let dot { wrong.append(dot) }
+                }
                 guard let tone = want[index].tone else { continue }
                 let gone = Set(wrong.map(InkSelection.identity))
                 let points = group.strokes.filter { !gone.contains(InkSelection.identity($0)) }

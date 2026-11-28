@@ -203,6 +203,20 @@ struct InlineReplacementTests {
         #expect(InlineReplacement.divide("hǎoxiàng", after: "xiang") == ("hǎoxiàng", ""))
     }
 
+    @Test func anIThatGetsAMarkLosesItsDot() throws {
+        // `xi` with its i dotted, as written by hand; xí has a rising mark and no dot.
+        let letters = try #require(CleanHandwriting.drawing(text: "xi", baseline: CGPoint(x: 100, y: 200), em: 46, pen: pen))
+        let stem = try #require(letters.strokes.map { InlineReplacement.pathBounds([$0]) }.filter { $0.height > 0.4 * 46 }.max { $0.minX < $1.minX })
+        let dot = CleanHandwriting.stroke([CGPoint(x: stem.midX - 2, y: stem.minY - 14), CGPoint(x: stem.midX + 3, y: stem.minY - 10)], pen: pen)
+        let ink = letters.strokes.filter { InlineReplacement.pathBounds([$0]).maxY > stem.minY - 2 } + [dot]
+        let fix = try #require(InlineReplacement.toneMarks(written: "xi", target: "xí", strokes: ink, em: 46, pen: pen))
+        #expect(fix.marks.count == 1)
+        #expect(fix.wrong.map(InkSelection.identity) == [InkSelection.identity(dot)])
+        // The x is left alone: nothing over it is taken.
+        let unchanged = try #require(InlineReplacement.toneMarks(written: "xi", target: "xi", strokes: ink, em: 46, pen: pen))
+        #expect(unchanged.wrong.isEmpty)
+    }
+
     @Test func aMarkWhereNoneBelongsComesOff() throws {
         // zhīshi: the second syllable is neutral, so the mark over the i of shi comes off and nothing goes back.
         let letters = try #require(CleanHandwriting.drawing(text: "zhi shi", baseline: CGPoint(x: 100, y: 200), em: 46, pen: pen))

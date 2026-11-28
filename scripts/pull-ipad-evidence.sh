@@ -34,7 +34,12 @@ copy() { xcrun devicectl device copy from --device "$device" --domain-type appDa
 stamp=$(date +%Y%m%d-%H%M%S)
 mkdir -p "$out/replays" "$out/traces"
 rm -rf "$out/Notes.tmp"
-copy "Library/Application Support/Notes" "$out/Notes.tmp" && { rm -rf "$out/Notes"; mv "$out/Notes.tmp" "$out/Notes"; }
+# An iPad that is asleep or unplugged is still listed; say so instead of leaving the last pull's files looking new.
+copy "Library/Application Support/Notes" "$out/Notes.tmp" && { rm -rf "$out/Notes"; mv "$out/Notes.tmp" "$out/Notes"; } || {
+  echo "Could not copy from the iPad ($device). Unlock it and connect it by cable or Wi-Fi, then run this again." >&2
+  echo "Nothing was updated in $out." >&2
+  exit 1
+}
 copy "Documents/trace.log" "$out/traces/trace-$stamp.log" || true
 # Replays accumulate: files already pulled are kept even after the iPad drops its oldest.
 rm -rf "$out/replays.tmp"
