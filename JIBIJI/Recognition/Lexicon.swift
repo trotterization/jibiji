@@ -390,6 +390,9 @@ final class Lexicon: @unchecked Sendable {
             return (letters, marks)
         }.prefix(8)
         guard !usable.isEmpty else { return [] }
+        // The marks one reader saw hold for every reading of the same ink: another reader missing them (`mama mama` for
+        // `mā má mǎ mà`) does not free the word from them.
+        let marked = usable.map(\.tones).max { $0.count < $1.count } ?? []
         var best: [Int: (score: Int, tone: Int)] = [:]
         for reading in usable {
             let allowed = reading.letters.count > 7 ? 2 : 1
@@ -406,7 +409,7 @@ final class Lexicon: @unchecked Sendable {
                     let distance = Self.boundedDistance(readingBytes, spelled[index], limit: allowed)
                     guard distance <= allowed else { continue }
                     // The tone marks the readers saw, in order, must fit the word's tones (xuèxǐ is 血洗, never 学习).
-                    guard Self.isSubsequence(reading.tones, of: rows[index].tones) else { continue }
+                    guard Self.isSubsequence(reading.tones, of: rows[index].tones), Self.isSubsequence(marked, of: rows[index].tones) else { continue }
                     if let existing = best[index], existing.score <= distance { continue }
                     best[index] = (distance, 0)
                 }

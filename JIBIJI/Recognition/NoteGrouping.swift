@@ -446,8 +446,12 @@ enum NoteGrouping {
             }
             if entry.pinyin != nil, entry.english == nil,
                let partner = leftovers.first(where: { other in
-                   pieces[other].parsed.pinyin == nil
-                       && relation(of: pieces[other].reading.cell, to: piece.reading.cell, anchors: [piece.reading.cell]) != nil
+                   guard pieces[other].parsed.pinyin == nil,
+                         let place = relation(of: pieces[other].reading.cell, to: piece.reading.cell, anchors: [piece.reading.cell])
+                   else { return false }
+                   // A lone syllable on the line below (`ha` under `mā má mǎ mà`) is a note of its own, not this one's English;
+                   // only writing that reads as English is taken from another line.
+                   return !place.stacked || pieces[other].parsed.english != nil
                }) {
                 leftovers.removeAll { $0 == partner }
                 let other = pieces[partner]

@@ -69,10 +69,15 @@ enum NoteLayout {
         guard !body.isEmpty else { return [row(0, Array(rects.indices), nil, rects)] }
 
         var bands = mergeMarks(verticalBands(of: body, rects: rects), rects: rects)
+        var strays: [[Int]] = []
         for i in rects.indices where !body.contains(i) {
             let nearest = bands.indices.min { distance(rects[i], bands[$0], rects) < distance(rects[i], bands[$1], rects) } ?? 0
+            // A dot well away from all writing is a stray touch of the pen, not an i's dot: joined to a row, it would stretch
+            // that row's box out to it, over other writing.
+            if distance(rects[i], bands[nearest], rects) > 1.5 * scale(of: bands[nearest], rects) { strays.append([i]); continue }
             bands[nearest].append(i)
         }
+        bands += strays
         bands = bands.sorted { bounds($0, rects).minY < bounds($1, rects).minY }
 
         return bands.enumerated().map { index, members in
@@ -110,9 +115,10 @@ enum NoteLayout {
                     let other = bands[neighbor]
                     let box = bounds(band, rects)
                     let otherBox = bounds(other, rects)
-                    return band.count == 1
+                    let lone = band.count == 1
                         && size(rects[band[0]]) <= markScaleFactor * scale(of: other, rects)
                         && box.minX >= otherBox.minX - box.width && box.maxX <= otherBox.maxX + box.width
+                    return lone || isToneMarks(band, over: other, rects)
                 }
                 .min { gapBetween(bands[$0], band, rects) < gapBetween(bands[$1], band, rects) }
             if let target {
@@ -124,6 +130,22 @@ enum NoteLayout {
             }
         }
         return bands
+    }
+
+    /// Tone marks written apart from their letters (`xué xí` with both marks lifted) make a band of their own: a few
+    /// short strokes, each standing alone, just above a band of writing and within its width. They are that band's marks.
+    /// Letters (`hao` above 好) touch or nearly touch one another, so a row of Pinyin is never taken for marks.
+    private static func isToneMarks(_ band: [Int], over below: [Int], _ rects: [CGRect]) -> Bool {
+        let box = bounds(band, rects), belowBox = bounds(below, rects)
+        let letter = scale(of: below, rects)
+        guard band.count <= 8, letter > 0, box.maxY <= belowBox.minY + 0.25 * letter,
+              belowBox.minY - box.maxY <= 0.6 * letter else { return false }
+        let marks = band.map { rects[$0] }.sorted { $0.minX < $1.minX }
+        // Each mark is small beside a run of several letters: the top stroke of 二 over its bottom stroke is not a mark.
+        guard marks.allSatisfy({ size($0) <= 0.85 * letter && belowBox.width >= 2.5 * $0.width
+                                 && $0.minX >= belowBox.minX - $0.width && $0.maxX <= belowBox.maxX + $0.width })
+        else { return false }
+        return zip(marks, marks.dropFirst()).allSatisfy { a, b in b.minX - a.maxX >= max(a.width, b.width) }
     }
 
     private static func boundary(_ above: [Int], _ below: [Int], _ rects: [CGRect]) -> Boundary {

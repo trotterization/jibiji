@@ -423,6 +423,12 @@ struct InlineReplacementTests {
         let old = Data(#"{"originalInk":"","originalIndices":[0],"replacementStrokeIDs":["a"]}"#.utf8)
         #expect(try JSONDecoder().decode(InkReplacement.self, from: old).isInline == false)
     }
+
+    @Test func aMisreadLetterKeepsTheMarksTheReadersSaw() {
+        #expect(InlineReplacement.respelled("xvé xí", as: "xuéxí") == "xué xí")
+        #expect(InlineReplacement.respelled("xue xi", as: "xuéxí") == "xue xi")
+        #expect(InlineReplacement.respelled("hǎo xiag", as: "hǎoxiàng") == nil)
+    }
 }
 
 /// Renders a page for a person to look at. Written beside the repository, never into it.

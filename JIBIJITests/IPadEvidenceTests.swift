@@ -169,7 +169,8 @@ struct IPadPagesTests {
         for pageID in IPadEvidence.pages where only?.contains(pageID) ?? true {
             guard let drawing = try NoteStore(directory: notes).loadDrawing(pageID: pageID), !drawing.strokes.isEmpty else { continue }
             let started = Date()
-            var outcome = await IPadEvidence.run(drawing, reader: PencilInkLineReader(mode: .suggestions), annotations: notes, pageID: pageID)
+            var outcome = await IPadEvidence.run(drawing, reader: PencilInkLineReader(mode: .suggestions), annotations: notes, pageID: pageID,
+                                              preview: "pages-" + pageID)
             outcome.lines.append("(\(String(format: "%.0f", Date().timeIntervalSince(started))) s)")
             for problem in outcome.broken { Issue.record("\(pageID): \(problem)") }
             sections.append((pageID, outcome, []))

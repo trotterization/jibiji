@@ -413,13 +413,23 @@ enum InlineReplacement {
     }
 
     /// `target`'s letters, without tones, in the words `read` was read as, when they correspond letter for letter.
-    private static func respelled(_ read: String, as target: String) -> String? {
-        let words = FieldValidation.words(read).map { Lexicon.foldedLetters($0).count }.filter { $0 > 0 }
+    /// `read`'s words spelled with `target`'s letters, keeping the tone marks the readers saw where they saw them (`xvé xí`
+    /// for xuéxí → `xué xí`): the letters were misread, the marks are the student's and must not be drawn twice.
+    static func respelled(_ read: String, as target: String) -> String? {
+        let tones: Set<UInt32> = [0x0304, 0x0301, 0x030C, 0x0300]
+        // Per word, the mark over each letter ("" for none).
+        let words: [[String]] = FieldValidation.words(read).map { word in
+            word.precomposedStringWithCanonicalMapping.flatMap { character -> [String] in
+                let count = Lexicon.foldedLetters(String(character)).count
+                let mark = String(character).decomposedStringWithCanonicalMapping.unicodeScalars.first { tones.contains($0.value) }
+                return (0..<count).map { $0 == count - 1 ? mark.map { String($0) } ?? "" : "" }
+            }
+        }.filter { !$0.isEmpty }
         var letters = Array(Lexicon.foldedLetters(target))
-        guard words.reduce(0, +) == letters.count else { return nil }
-        return words.map { count in
-            defer { letters.removeFirst(count) }
-            return String(letters.prefix(count))
+        guard words.map(\.count).reduce(0, +) == letters.count else { return nil }
+        return words.map { marks in
+            defer { letters.removeFirst(marks.count) }
+            return zip(letters.prefix(marks.count), marks).map { String($0) + $1 }.joined().precomposedStringWithCanonicalMapping
         }.joined(separator: " ")
     }
 

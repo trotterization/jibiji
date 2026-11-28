@@ -45,4 +45,24 @@ struct AmbiguousHanziTests {
         let item = try #require(model.pending.first, "\(model.status)")
         #expect(item.proposal.candidates.map(\.pinyin).prefix(2) == ["hǎo", "hào"])
     }
+
+    @Test func oneMisreadLetterWithTheRightTonesBeatsARareWordWithOtherTones() throws {
+        let lexicon = try #require(Lexicon.shared)
+        let vocabulary = StarterVocabulary(entries: StarterVocabulary.standard.entries, lexicon: lexicon)
+        let proposal = vocabulary.proposal(forRecognizedText: "jiàn nǎo", latinIsPinyin: true)
+        #expect(proposal?.candidates.first?.hanzi == "电脑")
+        #expect(proposal?.candidates.contains { $0.hanzi == "间脑" } == true)
+        // Written exactly as a word's own Pinyin, it stays that word.
+        #expect(vocabulary.proposal(forRecognizedText: "jiān nǎo", latinIsPinyin: true)?.candidates.first?.hanzi == "间脑")
+    }
+
+    @Test func aToneDrillIsNotAWordWithItsOwnSyllablesAsTheMeaning() throws {
+        let lexicon = try #require(Lexicon.shared)
+        let vocabulary = StarterVocabulary(entries: StarterVocabulary.standard.entries, lexicon: lexicon)
+        let proposal = vocabulary.proposal(forRecognizedText: "mā má mǎ mà", latinIsPinyin: true)
+        #expect(proposal?.writtenGloss.map { !$0.contains("ǎ") } ?? true)
+        #expect(proposal?.candidates.first?.hanzi != "妈妈")
+        // A reader that missed the marks does not let a word with other tones in.
+        #expect(lexicon.repairCandidates(forPinyinReadings: ["mā má mǎ mà", "mama mama"]).allSatisfy { $0.hanzi != "密密麻麻" })
+    }
 }

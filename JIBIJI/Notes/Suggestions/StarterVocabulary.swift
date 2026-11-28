@@ -199,6 +199,21 @@ struct StarterVocabulary: Sendable {
             }
             return withAlternatives(proposal, rows: rows, chosen: index)
         }
+        // Spelled exactly but with other tones (`jiàn nǎo` → 间脑 jiānnǎo) against a word one letter away whose tones are
+        // exactly the ones written and that is far more common (电脑 diànnǎo): a reader's misread letter is likelier than
+        // two mistakes by the student. Only for Pinyin written alone, with every syllable marked.
+        if let fallback, Self.hanziRuns(in: text).isEmpty {
+            let marks = Lexicon.writtenMarks(text)
+            let syllables = rows[fallback.index].tones.count
+            if marks.count == syllables, !marks.contains(5),
+               let near = lexicon.repairCandidates(forPinyinReadings: [text]).first(where: { $0.tones == marks }),
+               near.hanzi != rows[fallback.index].hanzi, near.frequency > rows[fallback.index].frequency {
+                let written = Self.latinTokenPairs(text).map(\.raw).joined(separator: " ")
+                return SuggestionProposal(candidates: [near.entry.candidate, rows[fallback.index].entry.candidate],
+                                          hanziAlreadyWritten: false, glossAlreadyWritten: false,
+                                          pinyinState: .possibleSpelling(written: written), pinyinFromDictionary: true)
+            }
+        }
         return fallback.map { withAlternatives($0.proposal, rows: rows, chosen: $0.index) }
     }
 
@@ -313,9 +328,14 @@ struct StarterVocabulary: Sendable {
             }
 
             var rest = tokens
-            if let pinyinRange { rest.removeSubrange(pinyinRange) }
+            var restPairs = pairs
+            if let pinyinRange { rest.removeSubrange(pinyinRange); restPairs.removeSubrange(pinyinRange) }
             var glossComplete = false
             if !rest.isEmpty {
+                // Words with tone marks are Pinyin, never English, however they fold (`mǎ mà` is not the gloss "mama").
+                let toneMarks: Set<UInt32> = [0x0304, 0x0301, 0x030C, 0x0300]
+                guard !restPairs.contains(where: { $0.raw.decomposedStringWithCanonicalMapping.unicodeScalars.contains { toneMarks.contains($0.value) } })
+                else { continue }
                 let glossTokens = entry.glosses.map(Self.latinTokens)
                 guard glossTokens.contains(where: { Self.range(of: rest, in: $0) != nil }) else { return nil }
                 glossComplete = glossTokens.contains(rest)
