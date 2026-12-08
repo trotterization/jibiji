@@ -296,5 +296,49 @@ struct RecognitionRepairTests {
         #expect(NoteReading.rowWord("好", fits: ["好"]))
         #expect(!NoteReading.rowWord("好", fits: ["hao"]))
     }
+
+    // MARK: A row of Pinyin that spells one word
+
+    /// iPad: `hu tou she wei` on one line came out as three notes, `hu tou` (户头), `She` (taken for English) and `wei`
+    /// (为). Every reader had read the whole row as `hu tou she wei`, which is 虎头蛇尾.
+    @Test func pinyinSyllablesSideBySideThatSpellOneWordAreOneNote() async throws {
+        let pieces = [("hutou", SyntheticInk.drawing(writing: "一二三四", origin: CGPoint(x: 100, y: 200), glyphSize: 28, spacing: 4)),
+                      ("she", SyntheticInk.drawing(writing: "一二", origin: CGPoint(x: 300, y: 200), glyphSize: 28, spacing: 4)),
+                      ("wei", SyntheticInk.drawing(writing: "一二", origin: CGPoint(x: 420, y: 200), glyphSize: 28, spacing: 4))]
+        let ink = PKDrawing(strokes: pieces.flatMap(\.1.strokes))
+        func names(_ strokes: [PKStroke]) -> Set<String> {
+            let ids = Set(strokes.map(InkSelection.identity))
+            return Set(pieces.filter { !ids.isDisjoint(with: $0.1.strokes.map(InkSelection.identity)) }.map(\.0))
+        }
+        let cells: [String: [NoteEvidence.Reading]] = ["hutou": [r("hu tou", .paddleServer), r("hu you", .pencilKit)],
+                                                       "she": [r("She", .paddle), r("she", .paddleServer)],
+                                                       "wei": [r("wei", .paddleServer), r("we", .pencilKit)]]
+        let row: [NoteEvidence.Reading] = [r("hu tou she wei", .paddleServer), r("h tow She wei", .paddle), r("hu you she we", .pencilKit)]
+        let lines = try await NoteReading.lines(
+            in: ink,
+            readRegion: { strokes in names(strokes).count == 3 ? row : [] },
+            readCell: { strokes, _ in
+                let found = names(strokes)
+                let evidence = found.count == 1 ? (cells[found.first!] ?? []) : []
+                guard let primary = PencilInkLineReader.primary(of: evidence) else { return nil }
+                return NoteReading.CellRead(text: primary, evidence: evidence)
+            })
+        #expect(lines.count == 1, "one note, not \(lines.map(\.text))")
+        let line = try #require(lines.first)
+        #expect(line.resolved?.english.status == .absent, "she is a syllable here, not English")
+        #expect(StarterVocabulary.full.proposal(forRecognizedText: line.text, latinIsPinyin: true)?.candidates.first?.hanzi == "虎头蛇尾")
+    }
+
+    @Test func onlyAWholeDictionaryWordJoinsARow() {
+        let read = { (text: String) in [NoteEvidence.Reading(text: text, engine: .paddleServer, scope: .cell)] }
+        #expect(NoteReading.phraseReading(read("hu tou she wei"), vocabulary: .standard)?.text == "hu tou she wei")
+        #expect(NoteReading.phraseReading(read("hǔ tóu shé wěi"), vocabulary: .standard) != nil)
+        // Written tones that are not this word's: not joined on the dictionary's say-so.
+        #expect(NoteReading.phraseReading(read("hū tōu shē wēi"), vocabulary: .standard) == nil)
+        // English, Hanzi, or syllables that spell no word stay as they were.
+        #expect(NoteReading.phraseReading(read("to seem like"), vocabulary: .standard) == nil)
+        #expect(NoteReading.phraseReading(read("好 hǎo"), vocabulary: .standard) == nil)
+        #expect(NoteReading.phraseReading(read("mao gou"), vocabulary: .standard) == nil)
+    }
 }
 
