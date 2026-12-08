@@ -296,5 +296,23 @@ struct RecognitionRepairTests {
         #expect(NoteReading.rowWord("好", fits: ["好"]))
         #expect(!NoteReading.rowWord("好", fits: ["hao"]))
     }
+
+    /// iPad: Suggest took 4.8 s for one line and Cards about 12 s, reading the same ink over and over. Each set of strokes
+    /// is now read once; asking again (Cards after Suggest, or Suggest twice) gets the same readings without reading.
+    @Test func inkThatHasNotChangedIsReadOnce() async throws {
+        let strokes = SyntheticInk.drawing(writing: "大", origin: CGPoint(x: 40, y: 40)).strokes
+        let key = PageFlashcards.digest(of: PKDrawing(strokes: strokes))
+        await EvidenceCache.shared.removeAll()
+        let first = await PencilInkLineReader.evidence(for: strokes, recognizer: nil)
+        #expect(await EvidenceCache.shared.readings(for: key) == first)
+        // Whatever is cached is what a second ask returns, so a second read cannot have happened.
+        let marker = [NoteEvidence.Reading(text: "cached", engine: .other, scope: .cell)]
+        await EvidenceCache.shared.store(marker, for: key)
+        #expect(await PencilInkLineReader.evidence(for: strokes, recognizer: nil) == marker)
+        // Different ink is its own entry.
+        let other = SyntheticInk.drawing(writing: "十", origin: CGPoint(x: 40, y: 40)).strokes
+        #expect(await PencilInkLineReader.evidence(for: other, recognizer: nil) != marker)
+        await EvidenceCache.shared.removeAll()
+    }
 }
 
