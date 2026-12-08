@@ -250,6 +250,34 @@ struct CanvasTests {
         withExtendedLifetime(z) {}
     }
 
+    /// iPad: pinching made the dots inside the page and around it scale apart, with a seam where the zoom-1 page ended.
+    /// There is now one grid. At every zoom and scroll it covers all that is on screen, and each dot stays at the same page
+    /// point, so it moves exactly with the ink.
+    @Test func theDotsCoverTheScreenAndStayUnderTheInkAtEveryZoom() throws {
+        let z = try zoomable()
+        #expect(z.canvas.backgroundColor == .clear, "a patterned background would be zoomed by PencilKit only inside the page")
+        let side = NoteCanvasView.paperSpacing
+        for (zoom, offset) in [(1.0, CGPoint.zero), (0.5, .zero), (0.5, CGPoint(x: 37, y: 91)), (0.73, CGPoint(x: 5, y: 413)),
+                               (2.4, CGPoint(x: 611, y: 290)), (4.0, CGPoint(x: 1501, y: 977))] {
+            z.canvas.setZoomScale(zoom, animated: false)
+            z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: zoom)
+            z.canvas.contentOffset = offset
+            z.coordinator.scrollViewDidScroll(z.canvas)
+            let paper = z.canvas.paper
+            #expect(paper.frame.contains(z.canvas.bounds), "zoom \(zoom): the dots cover the screen")
+            // A dot near the middle of the screen, in page units, and where the paper draws it.
+            let middle = CGPoint(x: z.canvas.bounds.midX / zoom, y: z.canvas.bounds.midY / zoom)
+            let dot = CGPoint(x: (middle.x / side).rounded(.down) * side + side / 2, y: (middle.y / side).rounded(.down) * side + side / 2)
+            let origin = CGPoint(x: paper.position.x / zoom, y: paper.position.y / zoom)
+            let local = CGPoint(x: dot.x - origin.x, y: dot.y - origin.y)
+            #expect(abs(local.x.truncatingRemainder(dividingBy: side) - side / 2) < 0.01
+                    && abs(local.y.truncatingRemainder(dividingBy: side) - side / 2) < 0.01, "zoom \(zoom): the paper starts on a whole tile")
+            let onCanvas = paper.convert(local, to: z.canvas.layer)
+            #expect(abs(onCanvas.x - dot.x * zoom) < 0.01 && abs(onCanvas.y - dot.y * zoom) < 0.01, "zoom \(zoom): the dot sits where the ink's page point is")
+        }
+        withExtendedLifetime(z) {}
+    }
+
     @Test func switchingPagesResetsTheControllersViewport() throws {
         let one = try zoomable()
         one.canvas.setZoomScale(2, animated: false)
