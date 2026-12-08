@@ -335,14 +335,12 @@ enum InlineReplacement {
             let characters = Array(group.text)
             let offsets = CleanHandwriting.offsets(in: group.text)
             guard offsets.count == characters.count + 1, let full = offsets.last, full > 0, !box.isEmpty else { return nil }
-            let apart = columns(body)
-            let exact = apart.count == characters.count
             let bodyBox = body.isEmpty ? box : pathBounds(body)
+            let spans = letterSpans(offsets: offsets, pieces: columns(body), box: bodyBox)
             for (position, character) in characters.enumerated() where !Lexicon.foldedLetters(String(character)).isEmpty {
                 defer { index += 1 }
                 guard index < want.count, want[index].tone != have[index].tone else { continue }
-                let left = exact ? apart[position].minX : bodyBox.minX + bodyBox.width * offsets[position] / full
-                let right = exact ? apart[position].maxX : bodyBox.minX + bodyBox.width * offsets[position + 1] / full
+                let (left, right, piece) = spans[position]
                 // The mark the student put over this letter, if the readers saw one there.
                 if have[index].tone != nil {
                     let slack = 0.3 * (right - left)
@@ -373,9 +371,10 @@ enum InlineReplacement {
                 let points = group.strokes.filter { !gone.contains(InkSelection.identity($0)) }
                     .flatMap { stroke in stroke.path.interpolatedPoints(by: .distance(2)).map { $0.location.applying(stroke.transform) } }
                 // The letter's own strokes say where it is; a joined word only tells by its share of the width.
+                // Only strokes of the letter's own piece of ink: the i beside a joined `ang` is not the a.
                 let own = body.map { pathBounds([$0]) }.filter {
                     $0.midX >= left - 0.2 * (right - left) && $0.midX <= right + 0.2 * (right - left) && $0.width <= 1.5 * (right - left)
-                        && $0.height >= 0.2 * em
+                        && $0.height >= 0.2 * em && $0.midX >= piece.minX && $0.midX <= piece.maxX
                 }.min { abs($0.midX - (left + right) / 2) < abs($1.midX - (left + right) / 2) }
                 let center = own?.midX ?? (left + right) / 2
                 let reach = max((right - left) * 0.35, 0.08 * em)
@@ -454,6 +453,33 @@ enum InlineReplacement {
             }
         }
         return points + line.suffix(1)
+    }
+
+    /// Where each character of a word is, and the piece of ink it is in. `offsets` are the characters' edges in the clean
+    /// lettering (one more than there are characters). Each gap in the ink falls between two letters: the edge whose share
+    /// of the word is nearest the gap's. Within a piece holding several joined letters (`x` `i` `ang`), each gets its share
+    /// of that piece only, so one wide piece cannot push a letter onto its neighbour.
+    static func letterSpans(offsets: [CGFloat], pieces: [CGRect], box: CGRect) -> [(left: CGFloat, right: CGFloat, piece: CGRect)] {
+        let count = offsets.count - 1
+        guard count > 0, let full = offsets.last, full > 0 else { return [] }
+        var groups: [(range: Range<Int>, piece: CGRect)] = [(0..<count, box)]
+        if pieces.count > 1, pieces.count <= count, box.width > 0 {
+            var cuts = [0]
+            for k in 0..<(pieces.count - 1) {
+                let share = ((pieces[k].maxX + pieces[k + 1].minX) / 2 - box.minX) / box.width
+                let options = (cuts.last! + 1)...(count - (pieces.count - 1 - k))
+                cuts.append(options.min { abs(offsets[$0] / full - share) < abs(offsets[$1] / full - share) }!)
+            }
+            cuts.append(count)
+            groups = pieces.indices.map { (cuts[$0]..<cuts[$0 + 1], pieces[$0]) }
+        }
+        return groups.flatMap { group in
+            let start = offsets[group.range.lowerBound], width = offsets[group.range.upperBound] - start
+            return group.range.map { i in
+                let place = { (edge: CGFloat) in group.piece.minX + group.piece.width * (width > 0 ? (edge - start) / width : 0) }
+                return (place(offsets[i]), place(offsets[i + 1]), group.piece)
+            }
+        }
     }
 
     /// The x-extents of writing separated by blank space, left to right.
