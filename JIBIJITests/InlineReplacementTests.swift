@@ -217,6 +217,28 @@ struct InlineReplacementTests {
         #expect(unchanged.wrong.isEmpty)
     }
 
+    @Test func aMarkGoesOverItsLetterWhenTheRestOfTheWordIsJoined() throws {
+        // iPad, xiang written as x, a dotted i, and `ang` in one joined stroke. The falling mark of xiàng belongs over the a;
+        // it went over the i, beside its dot.
+        // The pieces' sizes and places as the iPad recorded them: a narrow x, a short i, and a wide joined ang with a g tail.
+        let em: CGFloat = 30
+        let line = { (points: [(CGFloat, CGFloat)]) in CleanHandwriting.stroke(points.map { CGPoint(x: $0.0, y: $0.1) }, pen: self.pen) }
+        let x = [line([(544, 136), (563, 159)]), line([(565, 137), (549, 158)])]
+        let i = [line([(575, 144), (575, 161)]), line([(574, 134), (577, 136)])]
+        let joined = line([(596, 146), (588, 146), (584, 153), (588, 160), (596, 156), (598, 146), (598, 160), (604, 160),
+                           (606, 146), (612, 148), (614, 160), (622, 160), (624, 146), (632, 146), (636, 152), (630, 158),
+                           (624, 154), (636, 146), (640, 160), (638, 176), (628, 179), (622, 174), (648, 170)])
+        let ink = x + i + [joined]
+        let fix = try #require(InlineReplacement.toneMarks(written: "xiang", target: "xiàng", strokes: ink, em: em, pen: pen))
+        #expect(fix.marks.count == 1)
+        #expect(fix.wrong.isEmpty, "xiàng keeps the i's dot")
+        let mark = InlineReplacement.pathBounds(fix.marks)
+        let piece = InlineReplacement.pathBounds([joined])
+        let stem = InlineReplacement.pathBounds([i[0]])
+        #expect(mark.midX > stem.maxX, "not over the i")
+        #expect(mark.midX < piece.minX + piece.width / 2, "over the a, the first letter of the joined ang")
+    }
+
     @Test func aMarkWhereNoneBelongsComesOff() throws {
         // zhīshi: the second syllable is neutral, so the mark over the i of shi comes off and nothing goes back.
         let letters = try #require(CleanHandwriting.drawing(text: "zhi shi", baseline: CGPoint(x: 100, y: 200), em: 46, pen: pen))
