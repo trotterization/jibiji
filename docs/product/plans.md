@@ -57,8 +57,15 @@ kind should be easy to study on their own.
 - **Study one set at a time.** For example, study "Review" only when you want to keep old words fresh.
 - **Later still:** a built-in suggested way to sort, with guidance on the best way to take notes with the app.
 
+### 5. Interface closer to GoodNotes
+
+Make the notebook feel more like GoodNotes, starting with its eraser: a round eraser you move over the page that erases
+whole strokes it touches (stroke erase with a circle cursor), rather than PencilKit's default.
+
 ## Testing
 
-- The 30-line test sheet is `docs/testing/test-sheet.md`. Pages 1–3 are scored automatically for Hanzi and Pinyin.
-  Page 4 covers the note styles above and the card types (idiom, grammar, Classical Chinese, components, links). It is
-  checked by reading the cards the page produces.
+- The test sheet is `docs/testing/test-sheet.md`.
+  - Every page is scored automatically: the word found, its Pinyin, its meaning, and any extra cards.
+  - Page 4 also covers the note styles above and the card types (idiom, grammar, Classical Chinese, components, links),
+    checked by reading the cards the page produces. Page 5 holds the cases most likely to break.
+- Speed is read from the iPad trace: time per line for Suggest and for Generate.
