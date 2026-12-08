@@ -86,7 +86,11 @@ enum NoteGrouping {
         // A word with a tone-like diacritic was meant as Pinyin even when OCR garbled it (`hňo`): it stays in the
         // Pinyin position and is validated later. It is never filed as English.
         guard let start, isSyllable(folded[start]) || hasDiacritic(tokens[start]) else {
-            if tokens.allSatisfy({ isSyllable(StarterVocabulary.latinTokens($0).joined()) }) {
+            // Syllables that spell one dictionary word together (`hu tou she wei`) are that word's Pinyin, even with no
+            // Hanzi beside them and a syllable that is also English (`she`).
+            if tokens.count >= 2, NoteReading.spellsOneWord(tokens.joined(separator: " "), vocabulary: vocabulary) {
+                result.pinyin = tokens.joined(separator: " ")
+            } else if tokens.allSatisfy({ isSyllable(StarterVocabulary.latinTokens($0).joined()) }) {
                 result.ambiguousLatin = tokens.joined(separator: " ")
             } else {
                 result.english = tokens.joined(separator: " ")
