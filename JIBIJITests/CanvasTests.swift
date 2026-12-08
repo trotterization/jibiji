@@ -230,6 +230,32 @@ struct CanvasTests {
         withExtendedLifetime(z) {}
     }
 
+    /// iPad: after a pinch the view jumped instead of staying where the fingers left it. During the pinch the scroll
+    /// area is larger than the fitted page (PencilKit scales it, clearance and all); refitting it when the zoom ended
+    /// pulled a view near the right or bottom edge back inside.
+    @Test(arguments: [1.0, 2.0, 3.5])
+    func theViewStaysWhereThePinchLeftIt(zoom: Double) throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大人十", origin: CGPoint(x: 100, y: 900)))
+        let scale = CGFloat(zoom)
+        z.canvas.setZoomScale(scale, animated: false)
+        // The scroll area as the pinch left it, larger than the fitted page, with the view at its far corner.
+        let pinched = CGSize(width: z.canvas.bounds.width * scale + 300, height: (900 + 200) * scale + NoteCanvasView.paletteClearance * scale)
+        z.canvas.contentSize = pinched
+        let inset = z.canvas.adjustedContentInset
+        let corner = CGPoint(x: pinched.width - z.canvas.bounds.width + inset.right, y: pinched.height - z.canvas.bounds.height + inset.bottom)
+        z.canvas.contentOffset = corner
+        z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: scale)
+        z.canvas.layoutIfNeeded()
+        #expect(abs(z.canvas.contentOffset.x - corner.x) < 0.5 && abs(z.canvas.contentOffset.y - corner.y) < 0.5,
+                "moved from \(corner) to \(z.canvas.contentOffset)")
+        // Back at the top-left, the page fits its ink again.
+        z.canvas.contentOffset = CGPoint(x: -inset.left, y: -inset.top)
+        z.canvas.fitContentToInk()
+        let page = z.canvas.bounds.inset(by: inset).size
+        #expect(abs(z.canvas.contentSize.width - page.width * scale) < 1)
+        withExtendedLifetime(z) {}
+    }
+
     @Test func switchingPagesResetsTheControllersViewport() throws {
         let one = try zoomable()
         one.canvas.setZoomScale(2, animated: false)

@@ -190,7 +190,13 @@ struct PencilCanvasView: UIViewRepresentable {
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
             controller?.viewportDidChange(of: scrollView)
+            #if DEBUG
+            let before = scrollView.contentOffset
+            #endif
             (scrollView as? NoteCanvasView)?.fitContentToInk(ignoringZoomState: true)
+            #if DEBUG
+            DebugTrace.log("zoom ended scale=\(scale) offset=\(before) -> \(scrollView.contentOffset) content=\(scrollView.contentSize)")
+            #endif
         }
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -300,7 +306,13 @@ final class NoteCanvasView: PKCanvasView {
             // Notes sit below their ink, so they must be scrollable above the palette too.
             height = max(height, max(ink.maxY, noteBottom) * zoom + Self.paletteClearance)
         }
-        let size = CGSize(width: pageWidth * zoom, height: height)
+        var size = CGSize(width: pageWidth * zoom, height: height)
+        // The page never shrinks out from under what is on screen. A pinch leaves the view wherever the fingers took it;
+        // fitting the page to its ink afterwards must not then pull the view back inside a smaller page, which is a
+        // visible jump after every zoom. Once the view moves back, the page shrinks to fit again.
+        let inset = adjustedContentInset
+        if contentOffset.x > -inset.left + 0.5 { size.width = max(size.width, contentOffset.x + bounds.width - inset.right) }
+        if contentOffset.y > -inset.top + 0.5 { size.height = max(size.height, contentOffset.y + bounds.height - inset.bottom) }
         if contentSize != size, ignoringZoomState || (!isZooming && !isZoomBouncing) {
             contentSize = size
         }
