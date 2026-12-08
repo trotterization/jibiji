@@ -217,15 +217,63 @@ struct CanvasTests {
         z.canvas.contentSize = CGSize(width: 1, height: 1)
         z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: CGFloat(zoom))
         let page = z.canvas.bounds.inset(by: z.canvas.adjustedContentInset).size
-        // The whole zoomed page can be reached by panning, not just the part that fits the screen.
-        #expect(abs(z.canvas.contentSize.width - page.width * CGFloat(zoom)) < 1)
+        // The whole zoomed page can be reached by panning, not just the part that fits the screen. Zoomed out, the page
+        // fills the screen (#32): ink can go anywhere that is visible, and no edge of a smaller page shows.
+        let onScreen = CGFloat(max(zoom, 1))
+        #expect(abs(z.canvas.contentSize.width - page.width * onScreen) < 1)
         // PencilKit itself keeps contentSize at least the canvas size times the zoom, so height lies between.
-        #expect(z.canvas.contentSize.height >= page.height * CGFloat(zoom) - 1)
-        #expect(z.canvas.contentSize.height <= z.canvas.bounds.height * CGFloat(zoom) + 1)
+        #expect(z.canvas.contentSize.height >= page.height * onScreen - 1)
+        #expect(z.canvas.contentSize.height <= z.canvas.bounds.height * onScreen + 1)
         if zoom > 1 {
             #expect(z.canvas.contentSize.width > page.width && z.canvas.contentSize.height > page.height)
             z.canvas.contentOffset = CGPoint(x: z.canvas.contentSize.width - page.width, y: z.canvas.contentSize.height - page.height)
             #expect(z.canvas.contentOffset.x > 0 && z.canvas.contentOffset.y > 0)
+        }
+        withExtendedLifetime(z) {}
+    }
+
+    @Test func zoomedOutTheWholeVisiblePageTakesInkAndSurvivesReopen() throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大", origin: CGPoint(x: 100, y: 200)))
+        z.canvas.setZoomScale(0.5, animated: false)
+        z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: 0.5)
+        let visible = z.canvas.bounds.inset(by: z.canvas.adjustedContentInset).size
+        #expect(z.canvas.contentSize.width >= visible.width - 1 && z.canvas.contentSize.height >= visible.height - 1)
+        // A stroke in the far corner of what is on screen, in page units (twice the zoom-1 page): it is inside the page.
+        let corner = CGPoint(x: visible.width / 0.5 - 40, y: visible.height / 0.5 - 40)
+        let stroke = SyntheticInk.drawing(writing: "十", origin: corner, glyphSize: 30).strokes
+        let written = PKDrawing(strokes: z.canvas.drawing.strokes + stroke)
+        z.canvas.setModelDrawing(written)
+        #expect(written.bounds.maxX * 0.5 <= z.canvas.contentSize.width + 1)
+        #expect(written.bounds.maxY * 0.5 <= z.canvas.contentSize.height + 1)
+        let reopened = try PKDrawing(data: written.dataRepresentation())
+        #expect(reopened.strokes.count == written.strokes.count)
+        withExtendedLifetime(z) {}
+    }
+
+    /// iPad: pinching made the dots inside the page and around it scale apart, with a seam where the zoom-1 page ended.
+    /// There is now one grid. At every zoom and scroll it covers all that is on screen, and each dot stays at the same page
+    /// point, so it moves exactly with the ink.
+    @Test func theDotsCoverTheScreenAndStayUnderTheInkAtEveryZoom() throws {
+        let z = try zoomable()
+        #expect(z.canvas.backgroundColor == .clear, "a patterned background would be zoomed by PencilKit only inside the page")
+        let side = NoteCanvasView.paperSpacing
+        for (zoom, offset) in [(1.0, CGPoint.zero), (0.5, .zero), (0.5, CGPoint(x: 37, y: 91)), (0.73, CGPoint(x: 5, y: 413)),
+                               (2.4, CGPoint(x: 611, y: 290)), (4.0, CGPoint(x: 1501, y: 977))] {
+            z.canvas.setZoomScale(zoom, animated: false)
+            z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: zoom)
+            z.canvas.contentOffset = offset
+            z.coordinator.scrollViewDidScroll(z.canvas)
+            let paper = z.canvas.paper
+            #expect(paper.frame.contains(z.canvas.bounds), "zoom \(zoom): the dots cover the screen")
+            // A dot near the middle of the screen, in page units, and where the paper draws it.
+            let middle = CGPoint(x: z.canvas.bounds.midX / zoom, y: z.canvas.bounds.midY / zoom)
+            let dot = CGPoint(x: (middle.x / side).rounded(.down) * side + side / 2, y: (middle.y / side).rounded(.down) * side + side / 2)
+            let origin = CGPoint(x: paper.position.x / zoom, y: paper.position.y / zoom)
+            let local = CGPoint(x: dot.x - origin.x, y: dot.y - origin.y)
+            #expect(abs(local.x.truncatingRemainder(dividingBy: side) - side / 2) < 0.01
+                    && abs(local.y.truncatingRemainder(dividingBy: side) - side / 2) < 0.01, "zoom \(zoom): the paper starts on a whole tile")
+            let onCanvas = paper.convert(local, to: z.canvas.layer)
+            #expect(abs(onCanvas.x - dot.x * zoom) < 0.01 && abs(onCanvas.y - dot.y * zoom) < 0.01, "zoom \(zoom): the dot sits where the ink's page point is")
         }
         withExtendedLifetime(z) {}
     }

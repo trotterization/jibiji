@@ -138,8 +138,6 @@ struct PencilCanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> NoteCanvasView {
         let canvas = NoteCanvasView()
         canvas.savedDrawing = initialDrawing
-        canvas.backgroundColor = .jibijiPaper
-        canvas.isOpaque = true
         canvas.alwaysBounceVertical = false
         canvas.accessibilityIdentifier = "noteCanvas"
         canvas.configureViewport()
@@ -181,10 +179,12 @@ struct PencilCanvasView: UIViewRepresentable {
         weak var controller: CanvasController?
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            (scrollView as? NoteCanvasView)?.updatePaper()
             controller?.viewportDidChange(of: scrollView)
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? NoteCanvasView)?.updatePaper()
             controller?.viewportDidChange(of: scrollView)
         }
 
@@ -243,6 +243,39 @@ final class NoteCanvasView: PKCanvasView {
             isApplyingSavedDrawing = false
         }
         fitContentToInk()
+        updatePaper()
+    }
+
+    /// The dotted paper. As the canvas's background color, PencilKit zoomed the dots inside the page but drew them at
+    /// screen size around it, so the two grids slid against each other on a pinch and a seam showed where the page
+    /// ended. This one layer covers exactly what is on screen and is laid out in page units, scaled by the zoom: the dots
+    /// stay put under the ink at every zoom, everywhere.
+    let paper = CALayer()
+
+    /// Page units between dots.
+    static let paperSpacing: CGFloat = 24
+
+    func updatePaper() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if paper.superlayer == nil {
+            // Clear, so PencilKit paints nothing of its own over or around the paper.
+            backgroundColor = .clear
+            isOpaque = false
+            layer.insertSublayer(paper, at: 0)
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (canvas: NoteCanvasView, _: UITraitCollection) in canvas.updatePaper() }
+        }
+        guard !bounds.isEmpty else { return }
+        let zoom = max(zoomScale, 0.01), side = Self.paperSpacing
+        // The content is the page scaled from its origin, so page point p is at p × zoom. The layer starts on a whole
+        // tile at or before the visible top-left and reaches a tile past the bottom-right.
+        let first = CGPoint(x: (bounds.minX / zoom / side).rounded(.down) * side, y: (bounds.minY / zoom / side).rounded(.down) * side)
+        paper.anchorPoint = .zero
+        paper.bounds = CGRect(x: 0, y: 0, width: bounds.width / zoom + 2 * side, height: bounds.height / zoom + 2 * side)
+        paper.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom))
+        paper.position = CGPoint(x: first.x * zoom, y: first.y * zoom)
+        paper.backgroundColor = UIColor.jibijiPaper.resolvedColor(with: traitCollection).cgColor
     }
 
     /// The total top inset wanted, counted from the canvas's top edge (see ``PencilCanvasView/topInset``).
@@ -290,11 +323,13 @@ final class NoteCanvasView: PKCanvasView {
         // fixed distance on screen, so it is added after scaling.
         let zoom = max(zoomScale, 0.01)
         let page = bounds.inset(by: adjustedContentInset).size
-        var pageWidth = page.width
-        var height = page.height * zoom
+        // Zoomed out, the page grows to fill the screen: PencilKit only takes ink inside the content, and outside it the
+        // paper's dots would be drawn at another scale (a visible seam where the zoom-1 page ended).
+        var pageWidth = page.width / min(zoom, 1)
+        var height = max(page.height * zoom, page.height)
         if !drawing.strokes.isEmpty {
             let ink = drawing.bounds
-            if ink.maxX > page.width {
+            if ink.maxX > pageWidth {
                 pageWidth = ink.maxX + Self.trailingInkMargin
             }
             // Notes sit below their ink, so they must be scrollable above the palette too.
