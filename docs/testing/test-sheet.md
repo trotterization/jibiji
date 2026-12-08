@@ -1,6 +1,6 @@
 # JIBIJI test sheet
 
-Write these once on the iPad, on three new pages, with your normal handwriting. Every word has a known answer, so after
+Write these once on the iPad, on four new pages, with your normal handwriting. Every word has a known answer, so after
 the pages are pulled off the iPad the local tests score them (`WrittenTestSheetTests` in `JIBIJITests/TestSheetTests.swift`,
 which holds the same list with the answers).
 
@@ -59,6 +59,21 @@ which holds the same list with the answers).
 | 34 | 北京 Běi jīng Beijing | capital B |
 | 35 | 时间 shí jiān time | |
 | 36 | 吃饭 chī fàn to eat | |
+
+## Page 4: how notes are really written
+
+Write these the way you would in class. Pages 1–3 are scored automatically. This page is checked by reading the cards
+it makes: one card per note, of the right kind, with the link kept.
+
+| # | Write | How | Card it should make |
+| --- | --- | --- | --- |
+| 37 | 虎头蛇尾 hǔ tóu shé wěi | then on the line below: 做事不要虎头蛇尾 | idiom, with the sentence as its usage |
+| 38 | 虽然…但是… | then on the line below: 虽然很累，但是很开心 | grammar, grounded in that sentence |
+| 39 | 与 = 和 | write 古汉语 beside it | Classical Chinese: 与 means 和 |
+| 40 | 预习 yù xí to prepare a lesson | underline 预, draw an arrow to a new note: 预 = 先 | the word, plus a link card 预 = 先 |
+| 41 | 学习 xué xí to study | circle 习, draw a line to a new note: 习惯 xí guàn habit | the word, plus 习惯 linked to it |
+| 42 | 休 | write beside it: 人 + 木 | component: 休 is 人 + 木 |
+| 43 | 之 = 的 | write 古汉语 beside it | Classical Chinese: 之 means 的 |
 
 ## After writing
 
