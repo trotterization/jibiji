@@ -20,11 +20,14 @@ struct QuizletTextDocument: FileDocument {
 /// Review, study, and export this page's flashcards. Everything stays on device.
 struct FlashcardsView: View {
     let page: NotePageModel
+    /// The page's name, for the export file.
+    let title: String
     @Environment(\.dismiss) private var dismiss
     @State private var editing: PageFlashcard?
     @State private var studying = false
     @State private var exporting = false
     @State private var copied = false
+    @State private var exportProblem: String?
 
     private var deck: PageFlashcards { page.flashcards }
 
@@ -32,18 +35,23 @@ struct FlashcardsView: View {
         deck.cards.filter { $0.status != .discarded && !deck.isCurrent($0) }
     }
 
-    private var discardedCurrent: [PageFlashcard] {
-        deck.cards.filter { $0.status == .discarded && deck.isCurrent($0) }
-    }
+    /// All of them: a card discarded from ink that has changed since can be brought back too (it then shows as out of date).
+    private var discarded: [PageFlashcard] { deck.cards.filter { $0.status == .discarded } }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
+                    if let problem = deck.loadError { damagedFile(problem) }
                     generate.rises()
 
                     section("Drafts (current page)", count: deck.currentDrafts.count) {
                         if deck.currentDrafts.isEmpty { emptyRow("No drafts") }
+                        let ready = deck.readyDrafts.count
+                        if ready > 1 {
+                            Button("Approve \(ready) with nothing to check") { deck.approveReady() }
+                                .accessibilityIdentifier("approveReady")
+                        }
                         ForEach(deck.currentDrafts) { card in
                             cardTile(card) {
                                 Button("Approve") { deck.approve(card.id) }
@@ -68,13 +76,13 @@ struct FlashcardsView: View {
                     .rises(after: 0.12)
 
                     if !staleCards.isEmpty {
-                        section("Stale", count: staleCards.count) {
+                        section("Out of date", count: staleCards.count) {
                             ForEach(staleCards) { card in
                                 cardTile(card) {
                                     Button("Discard", role: .destructive) { deck.discard(card.id) }
                                 }
                             }
-                            Text("The page changed after these were made. They aren't studied or exported. Generate again to refresh matching cards.")
+                            Text("Their writing on the page changed after these were made. They aren't studied or exported. Generate again to refresh matching cards.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
@@ -82,9 +90,9 @@ struct FlashcardsView: View {
                         .transition(.opacity)
                     }
 
-                    if !discardedCurrent.isEmpty {
-                        section("Discarded", count: discardedCurrent.count) {
-                            ForEach(discardedCurrent) { card in
+                    if !discarded.isEmpty {
+                        section("Discarded", count: discarded.count) {
+                            ForEach(discarded) { card in
                                 cardTile(card) {
                                     Button("Restore to draft") { deck.restoreToDraft(card.id) }
                                 }
@@ -121,10 +129,32 @@ struct FlashcardsView: View {
                 isPresented: $exporting,
                 document: QuizletTextDocument(data: deck.quizletData),
                 contentType: .plainText,
-                defaultFilename: "\(page.pageID)-quizlet"
-            ) { _ in }
+                defaultFilename: PageFlashcards.exportName(title: title)
+            ) { result in
+                if case .failure(let error) = result { exportProblem = error.localizedDescription }
+            }
+            .alert("The cards weren't exported", isPresented: Binding(get: { exportProblem != nil }, set: { if !$0 { exportProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(exportProblem ?? "")
+            }
             .onChange(of: deck.approvedCurrent) { copied = false }
         }
+    }
+
+    /// The saved cards couldn't be read: say so for as long as it is true, with a way on.
+    private func damagedFile(_ problem: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(problem, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Start This Page's Cards Over") { deck.startOver() }
+                .accessibilityHint("The unreadable file is kept.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .panel()
     }
 
     private var generate: some View {
@@ -255,14 +285,10 @@ struct FlashcardsView: View {
                 if card.edited { Text("Edited").font(.caption).foregroundStyle(.secondary) }
             }
             Text(card.back).font(.body)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("From: \(card.sourceText)")
-                Text("\(page.pageID) · line \(Int(card.sourceBounds.minX)),\(Int(card.sourceBounds.minY))")
-                    .monospacedDigit()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.top, 4)
+            Text("From: \(card.sourceText)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
         }
     }
 }
@@ -315,6 +341,8 @@ private struct EditCardView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(front, back); dismiss() }
+                        // A card needs both sides; saving a blank one would do nothing.
+                        .disabled(front.isBlank || back.isBlank)
                 }
             }
         }
@@ -322,52 +350,31 @@ private struct EditCardView: View {
 }
 
 private struct StudyView: View {
-    let cards: [PageFlashcard]
+    @State private var study: StudySession
     @Environment(\.dismiss) private var dismiss
-    @State private var index = 0
-    @State private var flipped = false
+
+    init(cards: [PageFlashcard]) { _study = State(initialValue: StudySession(cards: cards)) }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                if cards.indices.contains(index) {
-                    let card = cards[index]
-                    VStack(spacing: 10) {
-                        Text("\(index + 1) of \(cards.count)")
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            .contentTransition(.numericText())
-                        GeometryReader { proxy in
-                            Capsule().fill(Theme.hairline)
-                                .overlay(alignment: .leading) {
-                                    Capsule().fill(Color.primary)
-                                        .frame(width: proxy.size.width * CGFloat(index + 1) / CGFloat(cards.count))
-                                }
-                        }
-                        .frame(width: 160, height: 3)
-                        .accessibilityHidden(true)
-                    }
-                    FlipCard(angle: flipped ? 180 : 0, front: card.front, back: card.back)
+                if study.current != nil {
+                    progress
+                    FlipCard(angle: study.isFlipped ? 180 : 0, front: study.question, back: study.answer)
                         .frame(maxWidth: 560, maxHeight: 380)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .onTapGesture { flip() }
-                        .id(index)
-                        .transition(.asymmetric(
-                            insertion: .offset(x: 60).combined(with: .opacity),
-                            removal: .offset(x: -60).combined(with: .opacity)
-                        ))
-                    HStack(spacing: 10) {
-                        Button("Flip") { flip() }
-                            .buttonStyle(QuietButtonStyle())
-                        Button("Next") {
-                            withAnimation(Theme.Motion.list) {
-                                index = (index + 1) % cards.count
-                                flipped = false
-                            }
-                        }
-                        .buttonStyle(SolidButtonStyle())
-                        .disabled(cards.count < 2)
-                    }
+                        .accessibilityElement()
+                        .accessibilityLabel(study.isFlipped ? study.answer : study.question)
+                        .accessibilityHint("Turns the card over")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { flip() }
+                        .id(study.current?.id)
+                        .transition(.opacity)
+                    controls
+                } else if study.isFinished {
+                    finished
                 } else {
                     Text("No approved cards").foregroundStyle(.secondary)
                 }
@@ -378,12 +385,71 @@ private struct StudyView: View {
             .tint(.primary)
             .navigationTitle("Study")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Menu("Options", systemImage: "slider.horizontal.3") {
+                        Toggle("English First", isOn: Binding(get: { study.startsWithBack }, set: { study.setStartsWithBack($0) }))
+                        Button("Shuffle", systemImage: "shuffle") { change { study.shuffle() } }
+                        Button("Start Over", systemImage: "arrow.counterclockwise") { change { study.restart() } }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
     }
 
+    private var progress: some View {
+        VStack(spacing: 10) {
+            Text("\(study.index + 1) of \(study.cards.count)")
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+            GeometryReader { proxy in
+                Capsule().fill(Theme.hairline)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.primary)
+                            .frame(width: proxy.size.width * CGFloat(study.index + 1) / CGFloat(max(study.cards.count, 1)))
+                    }
+            }
+            .frame(width: 160, height: 3)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            Button("Previous") { change { study.previous() } }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(!study.canGoBack)
+            Button("Flip") { flip() }
+                .buttonStyle(QuietButtonStyle())
+            Button("Again") { change { study.mark(known: false) } }
+                .buttonStyle(QuietButtonStyle())
+            Button("Got It") { change { study.mark(known: true) } }
+                .buttonStyle(SolidButtonStyle())
+        }
+    }
+
+    private var finished: some View {
+        VStack(spacing: 18) {
+            let missed = study.missed.count
+            Text(missed == 0 ? "All \(study.cards.count) known" : "\(study.cards.count - missed) of \(study.cards.count) known")
+                .font(.system(size: 28, weight: .semibold))
+            HStack(spacing: 10) {
+                Button("Start Over") { change { study.restart() } }
+                    .buttonStyle(QuietButtonStyle())
+                if missed > 0 {
+                    Button(missed == 1 ? "Study the 1 Missed" : "Study the \(missed) Missed") { change { study.studyMissed() } }
+                        .buttonStyle(SolidButtonStyle())
+                }
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private func change(_ action: () -> Void) { withAnimation(Theme.Motion.list) { action() } }
+
     private func flip() {
-        withAnimation(.spring(duration: 0.55, bounce: 0.18)) { flipped.toggle() }
+        withAnimation(.spring(duration: 0.55, bounce: 0.18)) { study.flip() }
     }
 }
 

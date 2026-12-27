@@ -39,6 +39,9 @@ struct HomeView: View {
         }
     }
 
+    /// What the student asked to delete, until they confirm it.
+    private enum Deleting { case page(String), folder(String) }
+
     @AppStorage("home.layout") private var layout: Layout = .grid
     @AppStorage("home.cardSize") private var cardSize: CardSize = .medium
     @AppStorage("home.sort") private var sort: Sort = .notebook
@@ -46,6 +49,7 @@ struct HomeView: View {
     @State private var filter: Filter = .all
     @State private var naming: Naming?
     @State private var nameText = ""
+    @State private var deleting: Deleting?
     /// Bumped whenever the home page appears, so previews and dates are fresh.
     @State private var revision = 0
 
@@ -59,10 +63,21 @@ struct HomeView: View {
                         Text("Nothing has been changed or deleted.\n\(reason)")
                     } actions: {
                         Button("Try Again") { notebook.reload() }
+                        if notebook.canRebuildPageList {
+                            Button("Rebuild Page List") { notebook.rebuildPageList() }
+                                .accessibilityIdentifier("rebuildPageList")
+                            Text("Finds every page file again. The unreadable list is kept.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .padding(.top, 80)
                 } else {
                     header
+                    if let problem = notebook.libraryProblem {
+                        libraryNotice(problem)
+                            .padding(.top, 20)
+                    }
                     continueCard
                         .padding(.top, 26)
                     filterBar
@@ -106,6 +121,52 @@ struct HomeView: View {
         }
     }
 
+    /// Names, colors and folders are missing because their file can't be read. The pages themselves are fine.
+    private func libraryNotice(_ problem: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.pending)
+            Text(problem)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if notebook.canStartLibraryOver {
+                Button("Start Over") { notebook.startLibraryOver() }
+                    .buttonStyle(QuietButtonStyle())
+                    .accessibilityHint("Starts names and folders again. The unreadable file is kept.")
+            }
+        }
+        .padding(16)
+        .panel()
+    }
+
+    // MARK: Deleting
+
+    private var deletingTitle: String {
+        switch deleting {
+        case .page(let id): "Delete “\(notebook.title(for: id))”?"
+        case .folder(let name): "Delete the folder “\(name)”?"
+        case nil: ""
+        }
+    }
+
+    private var deletingMessage: String {
+        switch deleting {
+        case .page: "You can put it back from Customize, Recently Deleted."
+        case .folder: "Its pages stay in the notebook."
+        case nil: ""
+        }
+    }
+
+    private func confirmDelete() {
+        switch deleting {
+        case .page(let id): notebook.deletePage(id)
+        case .folder(let name): notebook.deleteFolder(name)
+        case nil: break
+        }
+        deleting = nil
+    }
+
     // MARK: Top
 
     private var topBar: some View {
@@ -141,6 +202,12 @@ struct HomeView: View {
         .padding(.top, 6)
         .padding(.bottom, 10)
         .background(Theme.surface.opacity(0.94).ignoresSafeArea(edges: .top))
+        .alert(deletingTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) { confirmDelete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(deletingMessage)
+        }
     }
 
     private var customizeMenu: some View {
@@ -166,6 +233,13 @@ struct HomeView: View {
             Section {
                 Button("Rename Notebook…", systemImage: "character.cursor.ibeam") { name(.notebook) }
                 Button("New Folder…", systemImage: "folder.badge.plus") { name(.newFolder(forPage: nil)) }
+            }
+            if !notebook.deletedPages.isEmpty {
+                Menu("Recently Deleted", systemImage: "trash") {
+                    ForEach(notebook.deletedPages) { page in
+                        Button("Put Back “\(page.title)”", systemImage: "arrow.uturn.backward") { notebook.restorePage(page.pageID) }
+                    }
+                }
             }
         } label: {
             Label("Customize", systemImage: "slider.horizontal.3")
@@ -263,8 +337,8 @@ struct HomeView: View {
                     chip(folder, systemImage: "folder", count: pages(in: .folder(folder)).count, filter: .folder(folder), id: "folder-\(folder)")
                         .contextMenu {
                             Button("Rename Folder…", systemImage: "pencil") { name(.folder(folder)) }
-                            Button("Delete Folder", systemImage: "folder.badge.minus", role: .destructive) {
-                                notebook.deleteFolder(folder)
+                            Button("Delete Folder…", systemImage: "folder.badge.minus", role: .destructive) {
+                                deleting = .folder(folder)
                             }
                         }
                 }
@@ -475,6 +549,9 @@ struct HomeView: View {
                 }
             }
         }
+        Section {
+            Button("Delete Page…", systemImage: "trash", role: .destructive) { deleting = .page(id) }
+        }
     }
 
     @ViewBuilder
@@ -531,8 +608,8 @@ struct HomeView: View {
     }
 
     private func newPage() {
-        notebook.createPage()
-        let id = notebook.currentPageID
+        // No page was made: stay here, with the reason in the alert. Nothing is filed or opened in its place.
+        guard let id = notebook.createPage() else { return }
         if case .folder(let folder) = filter { notebook.moveToFolder(id, folder: folder) }
         openPage(id)
     }
@@ -576,7 +653,9 @@ struct HomeView: View {
             if let folder = notebook.createFolder(nameText) {
                 if let page { notebook.moveToFolder(page, folder: folder) } else { filter = .folder(folder) }
             }
-        case .folder(let old): notebook.renameFolder(old, to: nameText)
+        case .folder(let old):
+            // Looking at this folder: go on looking at it under its new name.
+            if let renamed = notebook.renameFolder(old, to: nameText), filter == .folder(old) { filter = .folder(renamed) }
         case nil: break
         }
         naming = nil

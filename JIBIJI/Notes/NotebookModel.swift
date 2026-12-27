@@ -236,14 +236,17 @@ final class NotebookModel {
         return library.folders.contains(clean) ? clean : nil
     }
 
-    func renameFolder(_ folder: String, to name: String) {
+    /// Returns the folder's name now, or nil if it couldn't be renamed.
+    @discardableResult
+    func renameFolder(_ folder: String, to name: String) -> String? {
         let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
         guard !clean.isEmpty, clean != folder, !library.folders.contains(clean),
-              let index = library.folders.firstIndex(of: folder) else { return }
+              let index = library.folders.firstIndex(of: folder) else { return nil }
         updateLibrary { library in
             library.folders[index] = clean
             for (id, info) in library.pages where info.folder == folder { library.pages[id]?.folder = clean }
         }
+        return library.folders.contains(clean) ? clean : nil
     }
 
     /// Removes the folder only. Its pages stay, unfiled.

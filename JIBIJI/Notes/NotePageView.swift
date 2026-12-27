@@ -31,7 +31,7 @@ struct NotePageView: View {
         }
         .sheet(isPresented: $showsCards, onDismiss: canvas.focus) {
             if let page = currentPage {
-                FlashcardsView(page: page)
+                FlashcardsView(page: page, title: currentTitle)
             }
         }
         .sheet(isPresented: $showsRecognitionCheck, onDismiss: canvas.focus) {
@@ -53,6 +53,9 @@ struct NotePageView: View {
             } actions: {
                 Button("Try Again") { notebook.reload() }
                     .accessibilityIdentifier("retryNotebook")
+                if notebook.canRebuildPageList {
+                    Button("Rebuild Page List") { notebook.rebuildPageList() }
+                }
             }
             .accessibilityIdentifier("notebookError")
         } else if let page = currentPage {

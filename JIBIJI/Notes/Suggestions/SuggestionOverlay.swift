@@ -78,22 +78,29 @@ struct SuggestionOverlay: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if let line = statusLine {
-                    Text(line)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 420, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .panel(radius: 10)
-                        .padding(12)
-                        .padding(.top, topInset)
-                        .allowsHitTesting(false)
-                        .transition(.opacity.combined(with: .offset(y: -4)))
-                        .accessibilityIdentifier("suggestionStatus")
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let line = statusLine {
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 420, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .panel(radius: 10)
+                            .allowsHitTesting(false)
+                            .transition(.opacity.combined(with: .offset(y: -4)))
+                            .accessibilityIdentifier("suggestionStatus")
+                    }
+                    if suggestions.needsFreshStart {
+                        Button("Start Over") { suggestions.startOver() }
+                            .buttonStyle(QuietButtonStyle())
+                            .accessibilityHint("Starts this page's accepted suggestions again. The unreadable file is kept.")
+                    }
                 }
+                .padding(12)
+                .padding(.top, topInset)
             }
             .animation(Theme.Motion.list, value: suggestions.pending.map(\.id))
             .animation(Theme.Motion.list, value: recentReplacement?.id)
