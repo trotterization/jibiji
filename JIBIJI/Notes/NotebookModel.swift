@@ -52,7 +52,7 @@ final class NotebookModel {
         self.autosaveDelay = autosaveDelay
         self.defaults = store.isTestNotebook ? nil : defaults
         // Read before the page list is: a notebook without page 1 opens another page first, which is then remembered.
-        let last = defaults?.string(forKey: openPageKey)
+        let last = self.defaults?.string(forKey: openPageKey)
         reload()
         if case .ready = loadState, let last, pageIDs.contains(last) { currentPageID = last }
     }
