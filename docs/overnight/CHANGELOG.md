@@ -125,5 +125,5 @@ A reviewer ran 3,600 correct notes (Hanzi, Pinyin and a dictionary meaning, read
 - `lv` and `nv` are read as lü and nü. Tone digits (`xue2 xi2`) stay with the Pinyin.
 - Cards: a kept card is not taken over by another word and keeps its approval. 长 cháng and 长 zhǎng are two cards.
 - English First hides Pinyin that has no tone marks (吗 ma).
-- Checked: new `ClassNotesTests` (30 notes) and 4 card tests; Linux tests 372 + 38 passed; screens type-check. **These readings
+- Checked: new `ClassNotesTests` (29 notes) and 3 card tests; Linux tests 372 + 38 passed; screens type-check. **These readings
   were perfect by design: this says nothing about how well handwriting is read.** No Simulator or iPad run.

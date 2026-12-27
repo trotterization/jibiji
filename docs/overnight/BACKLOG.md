@@ -85,7 +85,7 @@ A second reviewer checked tonight's changes and walked through a class session a
 | U8 | P2 | `lv` and `nv` were filed as English (also on main) | done |
 | U9 | P2 | Tone digits leaked into the meaning: "2 to study" (also on main) | done |
 | U10 | P2 | 长 cháng long became 长龙 without a warning (from tonight's accuracy work) | done |
-| U11 | P2 | An approved 长 cháng card was overwritten by 长 zhǎng (found while fixing) | done |
+| U11 | P2 | An approved 长 cháng card was overwritten by 长 zhǎng (new tonight, found while fixing) | done |
 | U12 | P3 | English spelled like the Pinyin itself (北京 Běijīng Beijing) is left as a line of its own; the card is filled from the dictionary and flagged | open |
 | U13 | P3 | 给 / gěi / give on three rows loses "give"; the card is filled and flagged | open |
 | U14 | P3 | 说 shuō he says: "he" is taken as the start of 说合; the chip warns | open |

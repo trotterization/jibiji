@@ -1,6 +1,6 @@
 # Overnight progress report (2026-12-27)
 
-Covers the work up to about 6:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
+Covers the work up to about 6 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
 
 ## Where it stands
 
@@ -47,7 +47,7 @@ page from the Pages menu, and opening on the last page.
 ## How it was checked
 
 - 372 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
-- Four reviews: one for gaps, one for gaps and mistakes, two for mistakes only. The last three found 14 mistakes in tonight's own
+- Four reviews: one for gaps, one for gaps and mistakes, two for mistakes only. The last three found 15 mistakes in tonight's own
   changes, and two in the merged fix PRs; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
 - 3,600 correct notes, read perfectly, went through the real code: 10 come out wrong or without a card, against 249 on main.
   Handwriting recognition itself was not measured.
