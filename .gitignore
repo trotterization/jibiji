@@ -25,3 +25,6 @@ JIBIJITests/LocalPinyinReplay.drawing
 
 # Downloaded PaddleOCR pipeline weights and dictionary
 JIBIJI/Recognition/PaddleModels/
+
+# Linux logic-test build output
+scripts/linux-tests/.build/
