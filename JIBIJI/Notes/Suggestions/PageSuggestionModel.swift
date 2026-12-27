@@ -149,9 +149,35 @@ struct PencilInkLineReader: InkLineReader {
     }
 }
 
+/// Every engine's readings of a set of strokes, by the strokes' content. Shared by Suggest and Cards, so ink that has
+/// not changed is never read twice. Bounded: the oldest half is dropped when full.
+actor EvidenceCache {
+    static let shared = EvidenceCache()
+    private var store: [String: [NoteEvidence.Reading]] = [:]
+    private var order: [String] = []
+    static let capacity = 4096
+
+    func readings(for key: String) -> [NoteEvidence.Reading]? { store[key] }
+
+    func store(_ readings: [NoteEvidence.Reading], for key: String) {
+        if store[key] == nil { order.append(key) }
+        store[key] = readings
+        if order.count > Self.capacity {
+            for old in order.prefix(Self.capacity / 2) { store[old] = nil }
+            order.removeFirst(Self.capacity / 2)
+        }
+    }
+
+    func removeAll() { store = [:]; order = [] }
+}
+
 extension PencilInkLineReader {
     /// Every engine's reading of exactly these strokes, tagged by engine. Raw evidence, not yet validated.
     static func evidence(for strokes: [PKStroke], recognizer: Any?) async -> [NoteEvidence.Reading] {
+        // The same ink is read again and again: a row, then its cells, fields and whole note, then all of it once more by
+        // Cards after Suggest. Each set of strokes is read by the engines once; every later ask gets that answer.
+        let key = PageFlashcards.digest(of: PKDrawing(strokes: strokes)) + (recognizer == nil ? "" : "|pencilkit")
+        if let cached = await EvidenceCache.shared.readings(for: key) { return cached }
         var out: [NoteEvidence.Reading] = []
         #if DEBUG
         let started = Date()
@@ -169,19 +195,24 @@ extension PencilInkLineReader {
             }
         }
         let ink = PKDrawing(strokes: strokes)
+        // The engines are independent, so they read at the same time; their answers are still added in the same order.
+        async let vision = (try? await VisionInkReader.shared.lineReadings(in: ink, includeMobileModel: false)) ?? []
+        #if DEBUG
+        // The larger Paddle model is a separate reader (the first result of "Run Pinyin OCR by line"); it reads short
+        // Pinyin better than the mobile model, so its answer counts as its own evidence. The mobile model's plain best
+        // reading comes first, then its beam-search guesses, both from one run; the guesses stay diagnostics.
+        async let paddle = PinyinOCR.shared.serverAndMobileReadings(ink)
+        #endif
         if #available(iOS 27.0, *), let recognizer = recognizer as? PKStrokeRecognizer,
            let raw = await recognizer.recognizedText(strokeIDs: Set(strokes.map(\.id))) { add([raw], .pencilKit) }
-        add((try? await VisionInkReader.shared.lineReadings(in: ink, includeMobileModel: false)) ?? [], .vision)
+        add(await vision, .vision)
         #if DEBUG
-        print("EVIDENCE vision done, paddle next")
-        // The model's plain best reading first (the one "Run Pinyin OCR by line" shows), then the beam-search guesses.
-        // The beam's top string can differ from the plain reading; the guesses stay diagnostics.
-        // The larger Paddle model is a separate reader (the first result of "Run Pinyin OCR by line"); it reads short
-        // Pinyin better than the mobile model, so its answer counts as its own evidence.
-        add(await PinyinOCR.shared.recognize(ink).text.map { [$0] } ?? [], .paddleServer)
-        let plain = await PinyinOCR.shared.recognizeMobile(ink).text.map { [$0] } ?? []
-        add(plain + (await PinyinOCR.shared.readings(ink)), .paddle)
+        let (server, mobile) = await paddle
+        add(server, .paddleServer)
+        add(mobile, .paddle)
         #endif
+        // A read cut short by a page change is incomplete: it is not kept for the next ask.
+        if !Task.isCancelled { await EvidenceCache.shared.store(out, for: key) }
         return out
     }
 

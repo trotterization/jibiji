@@ -492,6 +492,30 @@ actor PinyinOCR {
         } catch { return [] }
     }
 
+    /// What a note's evidence needs from Paddle, in one trip to this actor: the server model's reading, then the mobile
+    /// model's plain reading followed by its beam guesses. On one line of ink the plain reading and the guesses come from
+    /// the same run of the mobile model (they used to be two runs on the same input).
+    func serverAndMobileReadings(_ drawing: PKDrawing) -> (server: [String], mobile: [String]) {
+        let server = recognize(drawing).text.map { [$0] } ?? []
+        guard !drawing.strokes.isEmpty else { return (server, []) }
+        if PinyinPreprocessor.lineInputs(for: drawing, cleanup: true) != nil {
+            return (server, (recognizeMobile(drawing).text.map { [$0] } ?? []) + readings(drawing))
+        }
+        do {
+            guard let model = try load(mobile: true), let input = PinyinPreprocessor.input(for: drawing, cleanup: true) else { return (server, []) }
+            let data = input.tensor.withUnsafeBytes { NSMutableData(bytes: $0.baseAddress, length: $0.count) }
+            let value = try ORTValue(tensorData: data, elementType: .float,
+                                     shape: [1, 3, NSNumber(value: PinyinPreprocessor.height), NSNumber(value: input.tensorWidth)])
+            let outputs = try model.session.run(withInputs: [model.inputName: value], outputNames: [model.outputName], runOptions: nil)
+            guard let output = outputs[model.outputName] else { return (server, []) }
+            let shape = try output.tensorTypeAndShapeInfo().shape.map(\.intValue)
+            guard shape.count == 3, shape[0] == 1, shape[2] == model.dictionary.count + 2 else { return (server, []) }
+            let logits = (try output.tensorData() as Data).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+            let plain = PinyinCTC.decode(logits: logits, steps: shape[1], classes: shape[2], dictionary: model.dictionary)
+            return (server, [plain] + PinyinCTC.alternatives(logits: logits, steps: shape[1], classes: shape[2], dictionary: model.dictionary))
+        } catch { return (server, []) }
+    }
+
     /// The raw server model, unchanged.
     func recognize(_ drawing: PKDrawing) -> PinyinOCRResult {
         run(drawing, mobile: false)
