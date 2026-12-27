@@ -9,7 +9,11 @@ mods="$("$swift" build --show-bin-path --package-path "$build/package" --scratch
 rm -rf "$out"; mkdir -p "$out"
 "$swiftc" -swift-version 6 -emit-module -module-name UniformTypeIdentifiers -o "$out/UniformTypeIdentifiers.swiftmodule" "$here"/Screens/UniformTypeIdentifiers/*.swift
 "$swiftc" -swift-version 6 -suppress-warnings -emit-module -module-name SwiftUI -I "$mods" -I "$out" -o "$out/SwiftUI.swiftmodule" "$here"/Screens/SwiftUI/*.swift
-screens=(App/JIBIJIApp App/Theme Notes/HomeView Notes/NotePageView Notes/FlashcardsView Notes/Suggestions/SuggestionOverlay)
+screens=(App/JIBIJIApp App/Theme Notes/HomeView Notes/NotePageView Notes/FlashcardsView Notes/Suggestions/SuggestionOverlay Notes/PencilCanvasView Notes/InkTools Notes/InkToolBar)
 files=(); for s in "${screens[@]}"; do files+=("$repo/JIBIJI/$s.swift"); done
-"$swiftc" -swift-version 6 -typecheck -module-name JIBIJI -D DEBUG -D JIBIJI_SCREEN_CHECK -I "$mods" -I "$out" "$here"/Screens/Shims/*.swift "$build"/package/Sources/JIBIJI/*.swift "${files[@]}" 2>&1
+"$swiftc" -swift-version 6 -emit-module -enable-testing -module-name JIBIJI -D DEBUG -D JIBIJI_SCREEN_CHECK -I "$mods" -I "$out" -o "$out/JIBIJI.swiftmodule" \
+  "$here"/Screens/Shims/*.swift "$build"/package/Sources/JIBIJI/*.swift "${files[@]}" 2>&1
 echo "Screens type-check: ${#screens[@]} files"
+# The canvas tests need a real PencilKit canvas to run, so here they are only type-checked, against the module made above.
+"$swiftc" -swift-version 6 -typecheck -module-name CanvasTests -I "$out" -I "$mods" "$repo/JIBIJITests/CanvasTests.swift" "$repo/JIBIJITests/SyntheticInk.swift" 2>&1
+echo "Canvas tests type-check"

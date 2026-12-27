@@ -11,14 +11,15 @@ It needs a Swift 6 toolchain (`SWIFT=/path/to/swift` picks one) and an English w
 (`apt-get install wamerican-large`, or `JIBIJI_WORDS=/path/to/words`).
 
 Then check the types of the SwiftUI screens (`HomeView`, `NotePageView`, `FlashcardsView`, `SuggestionOverlay`, `Theme`,
-`JIBIJIApp`) against the declarations in `Screens/`:
+`JIBIJIApp`), the canvas and tool bar, and `CanvasTests` against the declarations in `Screens/`:
 
 ```bash
 scripts/linux-tests/check-screens.sh
 ```
 
 That finds misspelled names, missing arguments and wrong types. It draws and runs nothing, and Xcode may still refuse a
-screen that passes. If a screen starts using more of SwiftUI, add the declaration to `Screens/SwiftUI/SwiftUI.swift`.
+screen that passes. If a screen starts using more of SwiftUI, add the declaration to
+`Screens/SwiftUI/SwiftUI.swift`; for UIKit and PencilKit's canvas, to `Screens/Shims/Canvas.swift`.
 
 **What a pass means:** saving, notebook, dictionary, Pinyin, note grouping, suggestions, cards, export and in-place
 Replace logic behave as the tests expect. **What it does not cover:** SwiftUI screens, the canvas, PencilKit's own

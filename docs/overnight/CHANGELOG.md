@@ -104,3 +104,9 @@ The first three were mistakes in the section above, found by running probes that
 - English First also hides the Pinyin of idiom cards, which have no dash.
 - Checked: 11 more tests; Linux tests 366 + 38 passed; screens type-check. The reviewer read the changes against Apple's API from
   memory and found nothing it expects Xcode to refuse. No Simulator or iPad run.
+
+## Type check covers the canvas (12:30 UTC)
+
+- `check-screens.sh` now also type-checks the page canvas, the pen tools, the tool bar and the canvas tests: nine app files instead
+  of six. No errors were found. A mistake planted in the canvas, and one in its tests, were both caught.
+- The canvas tests still have not run; they need the Simulator.

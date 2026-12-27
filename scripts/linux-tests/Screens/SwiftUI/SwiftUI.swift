@@ -4,7 +4,7 @@
 @_exported import CoreGraphics
 @_exported import Observation
 @_exported import UniformTypeIdentifiers
-import UIKit
+@_exported import UIKit
 
 func stub<T>() -> T { fatalError("declaration only") }
 

@@ -49,7 +49,8 @@ page from the Pages menu, and opening on the last page.
 - Three reviews: one for gaps, one for gaps and mistakes, one for mistakes only. The last two found ten mistakes in tonight's own
   changes; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
 - Code scanning: a strict local scan with a test rule passes now and failed before. The real rules can only run on GitHub.
-- Never compiled anywhere: the canvas (`PencilCanvasView.swift`) and its tests, since the change made to them tonight.
+- The canvas (`PencilCanvasView.swift`) and its tests are type-checked against stand-in declarations. Its tests have not run since
+  tonight's change to it; they need the Simulator.
 
 ## Still open
 
