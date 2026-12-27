@@ -127,3 +127,11 @@ A reviewer ran 3,600 correct notes (Hanzi, Pinyin and a dictionary meaning, read
 - English First hides Pinyin that has no tone marks (吗 ma).
 - Checked: new `ClassNotesTests` (29 notes) and 3 card tests; Linux tests 372 + 38 passed; screens type-check. **These readings
   were perfect by design: this says nothing about how well handwriting is read.** No Simulator or iPad run.
+
+## The rest of the fourth review (backlog U12 to U14, 14:40 UTC)
+
+- **Notes written in three rows** (茶 / chá / tea) keep their English when it is right under the Pinyin and is a meaning the
+  dictionary has. Anything else written below stays a line of its own, as before.
+- 北京 Běijīng *Beijing*: the name again is its English. 说 shuō *he says* is no longer read as 说合.
+- Checked: the 3,600 correct notes now give 2 wrong cards, both flagged, and none missing. A second random sample of 3,000 gives 2
+  wrong, flagged, and 1 missing. 7 more test cases; Linux tests 373 + 38 passed; screens type-check. No Simulator or iPad run.

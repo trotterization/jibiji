@@ -77,7 +77,7 @@ A second reviewer checked tonight's changes and walked through a class session a
 | --- | --- | --- | --- |
 | U1 | P1 | "rice bowl" became "bowl" on the card, unflagged (from a merged fix) | done |
 | U2 | P1 | Right English was respelled: disk to dish, students to student (from a merged fix) | done |
-| U3 | P1 | English that looks like Pinyin (you, he, can, tea) was swallowed into the Pinyin (also on main) | done, except below |
+| U3 | P1 | English that looks like Pinyin (you, he, can, tea) was swallowed into the Pinyin (also on main) | done |
 | U4 | P1 | Right Pinyin called wrong: 喝 hē, 妻子 qīzi (also on main) | done |
 | U5 | P1 | English First showed the Pinyin of 吗 ma, 他 ta (new tonight) | done |
 | U6 | P2 | A kept, approved card lost its approval (new tonight) | done |
@@ -86,6 +86,6 @@ A second reviewer checked tonight's changes and walked through a class session a
 | U9 | P2 | Tone digits leaked into the meaning: "2 to study" (also on main) | done |
 | U10 | P2 | 长 cháng long became 长龙 without a warning (from tonight's accuracy work) | done |
 | U11 | P2 | An approved 长 cháng card was overwritten by 长 zhǎng (new tonight, found while fixing) | done |
-| U12 | P3 | English spelled like the Pinyin itself (北京 Běijīng Beijing) is left as a line of its own; the card is filled from the dictionary and flagged | open |
-| U13 | P3 | 给 / gěi / give on three rows loses "give"; the card is filled and flagged | open |
-| U14 | P3 | 说 shuō he says: "he" is taken as the start of 说合; the chip warns | open |
+| U12 | P3 | English spelled like the Pinyin itself (北京 Běijīng Beijing) was left as a line of its own | done |
+| U13 | P2 | English two rows under the Hanzi, with the Pinyin between (茶 / chá / tea), was dropped (also on main) | done when the dictionary has that meaning; other wording stays a line of its own |
+| U14 | P3 | 说 shuō he says: "he" was taken as the start of 说合 | done |

@@ -201,6 +201,10 @@ enum FieldResolver {
                 // No stroke of this note was filed as English, so English found only in a whole-note or whole-field reading is
                 // a recognizer's misreading of other ink (`学die xi` for `学 xúe xí`), not something the student wrote.
                 note("English reading ignored (no English ink in this note): “\(e)” (\(reading.source))")
+            } else if let e = parsed.english, let own = entry.english, let hanzi = entry.hanzi?.text, own.strokeIndices != entry.pinyin?.strokeIndices,
+                      normalized(e) == normalized(own.text), isName(e, of: hanzi, vocabulary: vocabulary) {
+                // `Beijing`, in ink of its own beside `Běijīng`.
+                english.append(Candidate(text: e, source: reading.source, toned: false, rank: rank(reading)))
             } else if let e = parsed.english, let voted,
                       case let letters = FieldValidation.letters(FieldValidation.words(e)),
                       letters == voted.key || (!voted.value.contains(reading.engine) && StarterVocabulary.editDistance(letters, voted.key) <= 1) {
@@ -537,6 +541,24 @@ enum FieldResolver {
         return ResolvedField(value: value, status: confirmed && !disputed ? .confirmed : .tentative,
                              note: disputed ? "the readings differ" : (confirmed ? nil : "only one reader could read it"),
                              sources: sources, respelled: corrected)
+    }
+
+    /// Whether `text` is one of the dictionary's meanings of these Hanzi, with or without its `to`.
+    static func isMeaning(_ text: String, of hanzi: String, vocabulary: StarterVocabulary) -> Bool {
+        let key = normalized(text)
+        return !key.isEmpty && dictionaryMeanings(of: hanzi, vocabulary: vocabulary).contains { [key, "to " + key].contains(normalized($0)) }
+    }
+
+    /// Whether `text` is the name the dictionary's meaning of these Hanzi begins with (`Beijing municipality, …`), though it
+    /// is spelled as the Pinyin is.
+    static func isName(_ text: String, of hanzi: String, vocabulary: StarterVocabulary) -> Bool {
+        let words = FieldValidation.words(text.lowercased())
+        // Places carry a note about their short name; `readable` drops the note and keeps the meaning.
+        let meanings = dictionaryMeanings(of: hanzi, vocabulary: vocabulary)
+            + (Lexicon.ifLoaded?.rows(forHanzi: hanzi).flatMap { Lexicon.cleanSenses($0.glosses, readable: true) } ?? [])
+        return FieldValidation.letters(words).count >= 4 && meanings.contains {
+            Array(FieldValidation.words($0.lowercased()).prefix(words.count)) == words
+        }
     }
 
     /// Each meaning the dictionary gives these Hanzi, one sense at a time (`to seem like; to look like` gives both halves).

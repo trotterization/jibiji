@@ -84,6 +84,10 @@ struct ClassNotesTests {
         ("碗 | wǎn | rice bowl", "碗: wǎn — rice bowl"), ("车 | chē | bike, car", "车: chē — bike, car"), ("盘 | pán | disk", "盘: pán — disk"),
         ("她们 | tā men | them", "她们: tāmen — them"), ("女人 | nǚ rén | women", "女人: nǚrén — women"), ("朋友 | péng you | friends", "朋友: péngyou — friends"),
         ("召开 | zhào kāi | to convene", "召开: zhàokāi — to convene"),
+        // Three rows, and a name that is spelled as its Pinyin is.
+        ("茶 / chá / tea", "茶: chá — tea"), ("给 / gěi / to give", "给: gěi — to give"), ("可以 / kěyǐ / can", "可以: kěyǐ — can"),
+        ("北京 | Běijīng | Beijing", "北京: běijīng — Beijing"), ("上海 | Shàng hǎi | Shanghai", "上海: shànghǎi — Shanghai"),
+        ("说 | shuō | he says", "说: shuō — he says"),
     ])
     func aCorrectNoteIsKept(note: String, card: String) async throws {
         let result = try await outcome(note)
@@ -105,6 +109,11 @@ struct ClassNotesTests {
     func whatIsMissingIsFilledIn(note: String, replacement: String) async throws {
         let result = try await outcome(note)
         #expect(result.replacements == [replacement])
+    }
+
+    /// Writing under a note that is not a meaning of it stays a line of its own.
+    @Test func aLineBelowIsNotTakenAsTheMeaning() async throws {
+        #expect(try await outcome("给 / gěi / exam on Friday").cards.allSatisfy { !$0.contains("exam") })
     }
 
     @Test func pinyinEndsWhereTheHanziDo() {

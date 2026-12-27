@@ -233,11 +233,11 @@ enum NoteGrouping {
         let readings = Set(ReadingCrossCheck.romanizations(of: hanzi) + vocabulary.entries.filter { $0.hanzi == hanzi }.map { $0.syllables.joined() })
         guard let end = (1..<words.count).first(where: { readings.contains(FieldValidation.letters(Array(words[..<$0]))) }),
               !words[end...].contains(where: { hasDiacritic($0) || $0.contains(where: \.isNumber) }) else { return nil }
-        let meanings = Set(FieldResolver.dictionaryMeanings(of: hanzi, vocabulary: vocabulary).map { $0.lowercased() })
-        let next = words[end...].joined(separator: " ").lowercased()
-        if meanings.contains(next) || meanings.contains("to " + next) { return end }
+        if FieldResolver.isMeaning(words[end...].joined(separator: " "), of: hanzi, vocabulary: vocabulary) { return end }
+        // An English word is more likely than the rest of a word hardly anyone uses (`说 shuō he says`, not 说合).
+        let rarest = FieldValidation.isEnglishWord(words[end], vocabulary: vocabulary) ? 100 : 0
         let longer = Set(vocabulary.entries.filter { $0.hanzi.hasPrefix(hanzi) && $0.hanzi != hanzi }.map { $0.syllables.joined() }
-            + (Lexicon.ifLoaded?.rows(withHanziPrefix: hanzi).filter { $0.hanzi != hanzi && !$0.isReference }.map(\.letters) ?? []))
+            + (Lexicon.ifLoaded?.rows(withHanziPrefix: hanzi).filter { $0.hanzi != hanzi && !$0.isReference && $0.frequency >= rarest }.map(\.letters) ?? []))
         return (end + 1...words.count).contains { longer.contains(FieldValidation.letters(Array(words[..<$0]))) } ? nil : end
     }
 
@@ -472,7 +472,7 @@ enum NoteGrouping {
                    let proposal = vocabulary.proposal(forRecognizedText: hanzi + " " + english),
                    proposal.candidates.first?.hanzi == hanzi { score += 2 }
                 else if !asPinyin, let english = piece.parsed.english ?? piece.parsed.ambiguousLatin,
-                        FieldResolver.dictionaryMeanings(of: hanzi, vocabulary: vocabulary).contains(where: { [english.lowercased(), "to " + english.lowercased()].contains($0.lowercased()) }) { score += 2 }
+                        FieldResolver.isMeaning(english, of: hanzi, vocabulary: vocabulary) { score += 2 }
                 links.append(Link(piece: pieceIndex, anchor: entryIndex, score: score, asPinyin: asPinyin, stacked: relation.stacked, note: note))
             }
         }
@@ -491,6 +491,26 @@ enum NoteGrouping {
             if let note = link.note { entry.uncertainty.append(note) }
             entries[link.anchor] = entry
             used.insert(link.piece)
+        }
+
+        // Three rows, `给 / gěi / give`: the English is too far from the Hanzi to be linked to it, but it is right under the
+        // Pinyin that is. Taken only when it is a meaning the dictionary has, since a line below may be a note of its own.
+        // And the name again beside its Pinyin (`北京 Běijīng Beijing`): the same letters twice, so the second is English.
+        for index in pieces.indices where pieces[index].parsed.hanzi == nil && pieces[index].parsed.pinyin == nil && !used.contains(index) {
+            let piece = pieces[index], cell = piece.reading.cell
+            guard let text = piece.parsed.english ?? piece.parsed.ambiguousLatin else { continue }
+            let near = entries.indices.filter { e in
+                guard let hanzi = entries[e].hanzi?.text, let pinyin = entries[e].pinyin, entries[e].english == nil,
+                      pinyin.strokeIndices != entries[e].hanzi?.strokeIndices else { return false }
+                let b = pinyin.bounds, c = cell.bounds
+                let under = c.minY >= b.maxY - 1 && c.minY - b.maxY <= max(80, 2 * c.height) && min(b.maxX, c.maxX) - max(b.minX, c.minX) > 0.3 * min(b.width, c.width)
+                let beside = c.minX >= b.maxX - 1 && min(b.maxY, c.maxY) - max(b.minY, c.minY) > 0.3 * min(b.height, c.height)
+                if under { return FieldResolver.isMeaning(text, of: hanzi, vocabulary: vocabulary) }
+                return beside && FieldResolver.isName(text, of: hanzi, vocabulary: vocabulary)
+            }
+            guard let e = near.min(by: { abs(entries[$0].pinyin!.bounds.midY - cell.bounds.midY) < abs(entries[$1].pinyin!.bounds.midY - cell.bounds.midY) }) else { continue }
+            entries[e].english = field(text, piece)
+            used.insert(index)
         }
 
         // Leftover Latin pieces: a loose Pinyin and a loose English next to each other form a Hanzi-less entry.
