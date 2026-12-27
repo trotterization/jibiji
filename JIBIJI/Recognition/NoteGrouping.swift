@@ -215,6 +215,15 @@ enum NoteGrouping {
         return ReadingCrossCheck.romanizations(of: hanzi).contains(letters)
     }
 
+    /// Whether `latin` spells a longer dictionary word that begins with the Hanzi: only the start of the word was written in
+    /// Hanzi (`hǎo xiang` under 好, for 好像).
+    private static func spellsLongerWord(_ hanzi: String, latin: String, vocabulary: StarterVocabulary) -> Bool {
+        let letters = FieldValidation.letters(FieldValidation.words(latin))
+        guard !letters.isEmpty else { return false }
+        return vocabulary.entries.contains { $0.hanzi.hasPrefix(hanzi) && $0.hanzi != hanzi && $0.syllables.joined() == letters }
+            || (Lexicon.ifLoaded?.rows(withHanziPrefix: hanzi).contains { $0.hanzi != hanzi && !$0.isReference && $0.letters == letters } ?? false)
+    }
+
     /// The Hanzi written just before a piece on its row, if any.
     private static func hanziBefore(_ piece: Piece, in pieces: [Piece]) -> String? {
         let b = piece.reading.cell.bounds
@@ -478,7 +487,9 @@ enum NoteGrouping {
                 if piece.parsed.pinyin != nil {
                     let matches = spells(hanzi, latin: piece.parsed.pinyin!)
                         || vocabulary.entries.contains { $0.hanzi == hanzi && StarterVocabulary.latinTokens($0.pinyin) == StarterVocabulary.latinTokens(piece.parsed.pinyin!) }
-                    if matches { score += 4 } else if PinyinContextHint.romanizedLetters(of: hanzi) != nil {
+                    if matches { score += 4 } else if spellsLongerWord(hanzi, latin: piece.parsed.pinyin!, vocabulary: vocabulary) {
+                        score += 3
+                    } else if PinyinContextHint.romanizedLetters(of: hanzi) != nil {
                         score -= 1.5
                         note = "Pinyin “\(piece.parsed.pinyin!)” doesn't match the romanization of \(hanzi)"
                     }
@@ -602,7 +613,8 @@ enum NoteGrouping {
         }
         func pinyin(under i: Int) -> Int? {
             guard let hanzi = pieces[i].parsed.hanzi, isHanziOnly(pieces[i]), let p = under(i), pieces[p].parsed.hanzi == nil, pieces[p].parsed.english == nil,
-                  let latin = pieces[p].parsed.pinyin ?? pieces[p].parsed.ambiguousLatin, spells(hanzi, latin: latin) else { return nil }
+                  let latin = pieces[p].parsed.pinyin ?? pieces[p].parsed.ambiguousLatin,
+                  spells(hanzi, latin: latin) || spellsLongerWord(hanzi, latin: latin, vocabulary: vocabulary) else { return nil }
             return p
         }
         func isEnglish(_ i: Int) -> Bool { pieces[i].parsed.hanzi == nil && pieces[i].parsed.pinyin == nil }

@@ -140,6 +140,13 @@ struct ClassNotesTests {
         #expect(try await outcome("泥 / ní / pulp / 次 / cì / secondary", drift: 40).cards == ["泥: ní — pulp", "次: cì — secondary"])
     }
 
+    /// The first objective's note, `好 hǎo xiang`, wherever the Pinyin is written: one note, completed once.
+    @Test(arguments: ["好 | hǎo xiang", "好 / hǎo xiang", "hǎo xiang / 好", "猫 | māo | cat / 好 | hǎo xiang / 茶 | chá | tea",
+                      "猫 / māo / cat / 好 / hǎo xiang / 茶 / chá / tea", "猫 / māo / cat || 好 / hǎo xiang || 茶 / chá / tea"])
+    func aHalfWrittenWordIsCompletedInEveryLayout(page: String) async throws {
+        #expect(try await outcome(page).replacements == ["好像 · hǎoxiàng · to seem like; to look like"])
+    }
+
     /// Writing under a note that is not a meaning of it stays a line of its own.
     @Test func aLineBelowIsNotTakenAsTheMeaning() async throws {
         #expect(try await outcome("给 / gěi / exam on Friday").cards.allSatisfy { !$0.contains("exam") })

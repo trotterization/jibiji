@@ -186,3 +186,9 @@ Two columns of correct notes on a page, read perfectly:
 - **Pinyin that drifts sideways still belongs to its Hanzi** (backlog W4). With words up to 9 pt up or down, rows up to 18 pt left or right
   and sizes 20% off, 12 of 600 stacked notes were missed and now none are; with 14 pt and 28 pt, 3 are.
 - Checked: 8 more test cases; Linux tests 377 + 38 passed. No Simulator or iPad run.
+
+## The first objective's note in every layout (backlog W5, 19:30 UTC)
+
+- `好 hǎo xiang` already gave 像 when written on one line. **With the Pinyin under or over 好** it became two notes and two suggestions,
+  "good" and "to seem like". It is now one note with one suggestion, also in lists, stacked pages and two columns.
+- Checked: 6 more test cases; Linux tests 378 + 38 passed; the page checks above are unchanged. No Simulator or iPad run.

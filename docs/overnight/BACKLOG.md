@@ -106,3 +106,4 @@ A second reviewer checked tonight's changes and walked through a class session a
 | W2 | P1 | In two columns, `jí` under 集 and `zhào` under 照 were joined as one word's Pinyin (also on main) | done |
 | W3 | P2 | When all readers differed, the English or Hanzi picked changed from one launch to the next | done |
 | W4 | P2 | Short Pinyin that had drifted a little sideways was not seen as under its Hanzi (also on main) | done |
+| W5 | P1 | `好` with `hǎo xiang` written under or over it, the first objective's example, gave two suggestions (also on main) | done |
