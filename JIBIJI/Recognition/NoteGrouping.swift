@@ -262,7 +262,7 @@ enum NoteGrouping {
             Set(hanzi.filter { other in
                 let gap = max(cell.bounds.minY - other.bounds.maxY, other.bounds.minY - cell.bounds.maxY)
                 return gap >= -1 && gap <= 2 * max(cell.bounds.height, other.bounds.height)
-                    && min(cell.bounds.maxX, other.bounds.maxX) - max(cell.bounds.minX, other.bounds.minX) > 0.3 * min(cell.bounds.width, other.bounds.width)
+                    && isInColumn(cell.bounds, other.bounds)
             }.map(\.strokeIndices))
         }.filter { !$0.isEmpty }
         return owners.indices.contains { i in owners[(i + 1)...].contains { $0.isDisjoint(with: owners[i]) } }
@@ -596,7 +596,7 @@ enum NoteGrouping {
             let a = bounds(i)
             let next = pieces.indices.filter { j in
                 let b = bounds(j)
-                return j != i && b.minY >= a.maxY - 1 && min(a.maxX, b.maxX) - max(a.minX, b.minX) > 0.3 * min(a.width, b.width)
+                return j != i && b.minY >= a.maxY - 1 && isInColumn(a, b)
             }.min { bounds($0).minY < bounds($1).minY }
             return next.flatMap { bounds($0).minY - a.maxY <= max(100, 2 * min(a.height, bounds($0).height)) ? $0 : nil }
         }
@@ -635,13 +635,19 @@ enum NoteGrouping {
         }
     }
 
+    /// Whether one piece of writing is over or under the other. A short word drifts sideways when written by hand (`ní` a little
+    /// left of 泥), so a small gap still counts.
+    static func isInColumn(_ a: CGRect, _ b: CGRect) -> Bool {
+        let overlap = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+        return overlap > 0.3 * min(a.width, b.width) || overlap >= -0.4 * max(a.height, b.height)
+    }
+
     /// How a loose cell sits relative to an anchor, or nil when it can't belong to it: to the right on the same
     /// row, or in the same column directly below or above, with no other anchor in between.
     static func relation(of cell: NoteLayout.CellCandidate, to anchor: NoteLayout.CellCandidate,
                          anchors: [NoteLayout.CellCandidate]) -> (score: Double, stacked: Bool)? {
         let a = anchor.bounds, c = cell.bounds
         let verticalOverlap = min(a.maxY, c.maxY) - max(a.minY, c.minY)
-        let horizontalOverlap = min(a.maxX, c.maxX) - max(a.minX, c.minX)
         let others = anchors.filter { $0 != anchor }
 
         if c.minX >= a.maxX - 1, verticalOverlap > 0.3 * min(a.height, c.height) {
@@ -650,7 +656,7 @@ enum NoteGrouping {
                 && min($0.bounds.maxY, c.maxY) - max($0.bounds.minY, c.minY) > 0 }
             return blocked ? nil : (3 - Double(gap) / 400, false)
         }
-        if horizontalOverlap > 0.3 * min(a.width, c.width) {
+        if isInColumn(a, c) {
             let below = c.minY >= a.maxY - 1, above = c.maxY <= a.minY + 1
             guard below || above else { return nil }
             let gap = below ? c.minY - a.maxY : a.minY - c.maxY

@@ -168,7 +168,7 @@ The checks above had one note on each page. This one wrote many correct notes on
   gaps and the arrangement repeating down the column now decide. Tried at five spacings, tight to loose.
 - Checked: 4 more test cases; Linux tests 374 + 38 passed. No Simulator or iPad run.
 
-## Two columns, and the same answer every time (backlog W2 and W3, 18:05 UTC)
+## Two columns, and the same answer every time (backlog W2 to W4, 18:20 UTC)
 
 Two columns of correct notes on a page, read perfectly:
 
@@ -183,5 +183,6 @@ Two columns of correct notes on a page, read perfectly:
   Hanzi of its own. A word written with wide gaps between its syllables still counts as one.
 - **The same ink gives the same answer.** When every reader read the English differently, the winner was picked by chance and could change
   each time the app was started. Now real words win ("more" over "morc"), then the first reader. Three full runs gave identical results.
-- Uneven writing (words 9 pt up or down, sizes 20% off) changed little: 12 of 600 stacked notes were missed, tried before these fixes.
-- Checked: 7 more test cases; Linux tests 376 + 38 passed. No Simulator or iPad run.
+- **Pinyin that drifts sideways still belongs to its Hanzi** (backlog W4). With words up to 9 pt up or down, rows up to 18 pt left or right
+  and sizes 20% off, 12 of 600 stacked notes were missed and now none are; with 14 pt and 28 pt, 3 are.
+- Checked: 8 more test cases; Linux tests 377 + 38 passed. No Simulator or iPad run.

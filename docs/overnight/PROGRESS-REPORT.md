@@ -48,7 +48,7 @@ page from the Pages menu, and opening on the last page.
 
 ## How it was checked
 
-- 376 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
+- 377 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
 - Four reviews: one for gaps, one for gaps and mistakes, two for mistakes only. The last three found 15 mistakes in tonight's own
   changes, and two in the merged fix PRs; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
 - 3,600 correct notes, read perfectly, went through the real code: 2 come out wrong, both flagged, against 249 on main.
