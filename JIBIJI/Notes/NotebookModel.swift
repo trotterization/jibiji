@@ -46,11 +46,11 @@ final class NotebookModel {
     /// A disposable Debug-only notebook for UI tests.
     var usesTestNotebook: Bool { store.isTestNotebook }
 
-    /// With `defaults`, the notebook opens on the page that was open last.
+    /// With `defaults`, the notebook opens on the page that was open last. A UI test's notebook always opens on its first page.
     init(store: NoteStore, autosaveDelay: Duration = .milliseconds(700), defaults: UserDefaults? = nil) {
         self.store = store
         self.autosaveDelay = autosaveDelay
-        self.defaults = defaults
+        self.defaults = store.isTestNotebook ? nil : defaults
         // Read before the page list is: a notebook without page 1 opens another page first, which is then remembered.
         let last = defaults?.string(forKey: openPageKey)
         reload()

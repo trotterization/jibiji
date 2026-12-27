@@ -242,6 +242,8 @@ final class NotebookSafetyTests {
         notebook.openPage("page-2")
         #expect(openNotebook(defaults: defaults).currentPageID == "page-2")
         #expect(openNotebook().currentPageID == "page-1", "only when asked to remember")
+        let test = NoteStore(directory: directory, isTestNotebook: true)
+        #expect(NotebookModel(store: test, defaults: defaults).currentPageID == "page-1", "never for UI tests")
         notebook.deletePage("page-1")
         #expect(openNotebook(defaults: defaults).currentPageID == "page-2", "also when page 1 is gone")
         try store.savePageIDs(["page-3"])
