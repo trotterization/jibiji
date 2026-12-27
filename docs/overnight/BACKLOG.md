@@ -70,3 +70,22 @@ A second reviewer checked tonight's changes and walked through a class session a
 | T4 | P2 | Keep did not last for a card from an accepted note (new tonight) | done |
 | T5 | P2 | Accepting, or redoing a Replace, while cards are read | done |
 | T6 | P3 | English First showed the Pinyin of idiom cards | done |
+
+## Fourth review (13:46 UTC, mistakes only: the last card fixes, and recognition)
+
+| # | Pri | Item | State |
+| --- | --- | --- | --- |
+| U1 | P1 | "rice bowl" became "bowl" on the card, unflagged (from a merged fix) | done |
+| U2 | P1 | Right English was respelled: disk to dish, students to student (from a merged fix) | done |
+| U3 | P1 | English that looks like Pinyin (you, he, can, tea) was swallowed into the Pinyin (also on main) | done, except below |
+| U4 | P1 | Right Pinyin called wrong: 喝 hē, 妻子 qīzi (also on main) | done |
+| U5 | P1 | English First showed the Pinyin of 吗 ma, 他 ta (new tonight) | done |
+| U6 | P2 | A kept, approved card lost its approval (new tonight) | done |
+| U7 | P2 | A kept card not yet approved again was replaced by another word (new tonight) | done |
+| U8 | P2 | `lv` and `nv` were filed as English (also on main) | done |
+| U9 | P2 | Tone digits leaked into the meaning: "2 to study" (also on main) | done |
+| U10 | P2 | 长 cháng long became 长龙 without a warning (from tonight's accuracy work) | done |
+| U11 | P2 | An approved 长 cháng card was overwritten by 长 zhǎng (found while fixing) | done |
+| U12 | P3 | English spelled like the Pinyin itself (北京 Běijīng Beijing) is left as a line of its own; the card is filled from the dictionary and flagged | open |
+| U13 | P3 | 给 / gěi / give on three rows loses "give"; the card is filled and flagged | open |
+| U14 | P3 | 说 shuō he says: "he" is taken as the start of 说合; the chip warns | open |

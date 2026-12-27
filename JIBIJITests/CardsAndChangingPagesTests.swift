@@ -192,4 +192,41 @@ final class CardsAndChangingPagesTests {
         #expect(page.flashcards.status == .idle)
         #expect(page.suggestions.pending.allSatisfy { $0.sourceStrokeIDs == ids(n2) })
     }
+
+    @Test func aKeptDraftIsNotTakenByAnotherWord() throws {
+        let d = try deck("你好 nǐ hǎo hello")
+        d.inkChanged(PKDrawing())
+        d.keep(d.cards[0].id)
+        d.inkChanged(other)
+        d.merge(lines: [RecognizedLine(text: "谢谢 xiè xie thanks", bounds: other.bounds)], digest: d.currentDigest!)
+        #expect(Set(d.cards.map(\.front)) == ["你好", "谢谢"])
+    }
+
+    @Test func theSameHanziReadAnotherWayIsAnotherWord() throws {
+        let d = try deck("长 cháng long")
+        d.inkChanged(other)
+        d.merge(lines: [RecognizedLine(text: "长 zhǎng to grow", bounds: other.bounds)], digest: d.currentDigest!)
+        #expect(d.cards.map(\.back) == ["cháng — long", "zhǎng — to grow"])
+    }
+
+    @Test(arguments: [false, true])
+    func aKeptCardStaysApprovedWhileItsNoteStands(edited: Bool) throws {
+        let d = PageFlashcards(pageID: "page-1", store: store)
+        let n = note(ids: hello.strokes.map(InkSelection.identity))
+        d.inkChanged(hello)
+        d.merge(lines: [RecognizedLine(text: "你好", bounds: hello.bounds)], digest: d.currentDigest!, corrections: [n], drawing: hello)
+        if edited { d.edit(d.cards[0].id, front: "你好", back: "nǐ hǎo — hello there") }
+        let back = d.cards[0].back
+        d.approve(d.cards[0].id)
+        let now = both(hello, SyntheticInk.drawing(writing: "一", origin: CGPoint(x: 150, y: 110), glyphSize: 40))
+        d.inkChanged(now)
+        d.keep(d.cards[0].id)
+        d.approve(d.cards[0].id)
+        d.merge(lines: [RecognizedLine(text: "你好", bounds: hello.bounds)], digest: d.currentDigest!, corrections: [n], drawing: now)
+        d.notesChanged([n], drawing: now)
+        #expect(d.approvedCurrent.map(\.back) == [back])
+        // And still when the note itself is undone.
+        d.notesChanged([], drawing: now)
+        #expect(d.approvedCurrent.map(\.back) == [back])
+    }
 }

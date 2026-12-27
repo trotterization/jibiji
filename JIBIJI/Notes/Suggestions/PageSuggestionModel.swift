@@ -673,7 +673,7 @@ final class PageSuggestionModel {
                 guard resolved.pinyin.isUsable else { return false }
                 return resolved.english.isUsable ? nil : true
             }
-            let known = vocabulary.proposal(forRecognizedText: line.text, latinIsPinyin: latinIsPinyin)
+            var known = vocabulary.proposal(forRecognizedText: line.text, latinIsPinyin: latinIsPinyin)
             // Pinyin was written (so the note is more than bare Hanzi) but the match above did not use it: the Hanzi
             // alone matched. The readers' Pinyin guesses may be close to a longer dictionary word that begins with the Hanzi.
             let pinyinWritten = line.resolved.map { $0.pinyin.status != .absent } ?? false
@@ -692,7 +692,17 @@ final class PageSuggestionModel {
                 if !evidence.contains(where: { $0 != $0.folding(options: .diacriticInsensitive, locale: nil) }) { evidence = [] }
             }
             let pinyinIsRight = line.resolved.map(vocabulary.pinyinIsComplete) ?? false
-            let repaired = !pinyinIsRight && (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
+            // Right Pinyin is never answered with another of the word's readings, or with a longer word.
+            if pinyinIsRight, let first = known?.candidates.first, first.hanzi != line.resolved?.hanzi.value
+                || Lexicon.spelling(first.pinyin) != Lexicon.spelling(line.resolved?.pinyin.value ?? "") { known = nil }
+            // Pinyin that spells all of the Hanzi, with a meaning after it, is that word's: `长 chang long` is not 长龙.
+            var spellsHanzi = false
+            if let note = line.resolved, note.pinyin.isUsable, note.english.isUsable, let hanzi = note.hanzi.value,
+               ReadingCrossCheck.romanizations(of: hanzi).contains(FieldValidation.letters(FieldValidation.words(note.pinyin.value ?? ""))) {
+                spellsHanzi = true
+                if known?.candidates.first.map({ $0.hanzi != hanzi }) == true { known = nil }
+            }
+            let repaired = !pinyinIsRight && !spellsHanzi && (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
                 ? vocabulary.repairedProposal(forRecognizedText: line.text, latinEvidence: evidence,
                                               writtenPinyin: line.resolved?.pinyin.value,
                                               writtenEnglish: line.resolved.flatMap { $0.english.isUsable ? $0.english.value : nil }) : nil

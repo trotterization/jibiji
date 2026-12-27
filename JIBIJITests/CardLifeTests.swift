@@ -340,6 +340,12 @@ final class CardLifeTests {
             one.setStartsWithBack(true)
             #expect(one.question == question && one.answer == answer)
         }
+        // Pinyin with no tone marks is still Pinyin when it spells the Hanzi.
+        for (front, back, question) in [("吗", "ma — question particle", "question particle"), ("他", "ta — he", "he")] {
+            var one = StudySession(cards: [card(front, back)])
+            one.setStartsWithBack(true)
+            #expect(one.question == question && one.answer.hasPrefix(front + "\n"))
+        }
         var empty = StudySession(cards: [])
         empty.mark(known: true); empty.flip(); empty.previous()
         #expect(!empty.isFinished && empty.current == nil)

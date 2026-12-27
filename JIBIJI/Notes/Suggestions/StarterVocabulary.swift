@@ -101,7 +101,8 @@ struct StarterVocabulary: Sendable {
         var current = ""
         for character in folded {
             if character.isASCII, character.isLetter {
-                current.append(character)
+                // `lv`, `nv`: the keyboard's spelling of ü. No English word begins this way.
+                current.append(character == "v" && (current == "l" || current == "n") ? "u" : character)
             } else if !current.isEmpty {
                 tokens.append(current)
                 current = ""
@@ -119,7 +120,7 @@ struct StarterVocabulary: Sendable {
             let flat = String(character).folding(options: .diacriticInsensitive, locale: nil)
             if flat.count == 1, flat.allSatisfy({ $0.isASCII && $0.isLetter }) {
                 raw.append(character)
-                folded += flat
+                folded += flat == "v" && (folded == "l" || folded == "n") ? "u" : flat
             } else if !raw.isEmpty {
                 pairs.append((raw, folded))
                 raw = ""; folded = ""
@@ -191,10 +192,16 @@ struct StarterVocabulary: Sendable {
         // The best dictionary entry decides; the other entries are real alternatives (homophones, other readings).
         // An entry whose tones match what was written beats one that would only flag a tone difference.
         var fallback: (index: Int, proposal: SuggestionProposal)?
+        // And one spelled as written beats one a letter off: `长 chang` is cháng, not a slip for zhǎng.
+        var slip: (index: Int, proposal: SuggestionProposal)?
         for (index, row) in rows.enumerated() {
             guard let proposal = match(in: [row.entry], text: text) else { continue }
             if case .wrongTones = proposal.pinyinState {
                 if fallback == nil { fallback = (index, proposal) }
+                continue
+            }
+            if case .possibleSpelling = proposal.pinyinState {
+                if slip == nil { slip = (index, proposal) }
                 continue
             }
             return withAlternatives(proposal, rows: rows, chosen: index)
@@ -214,7 +221,7 @@ struct StarterVocabulary: Sendable {
                                           pinyinState: .possibleSpelling(written: written), pinyinFromDictionary: true)
             }
         }
-        return fallback.map { withAlternatives($0.proposal, rows: rows, chosen: $0.index) }
+        return (fallback ?? slip).map { withAlternatives($0.proposal, rows: rows, chosen: $0.index) }
     }
 
     private func withAlternatives(_ proposal: SuggestionProposal, rows: [Lexicon.Row], chosen: Int) -> SuggestionProposal {
@@ -267,6 +274,9 @@ struct StarterVocabulary: Sendable {
     func pinyinIsComplete(in note: ResolvedNote) -> Bool {
         guard note.hanzi.isUsable, let hanzi = note.hanzi.value, note.pinyin.isUsable, let written = note.pinyin.value else { return false }
         if entries.contains(where: { $0.hanzi == hanzi && Lexicon.spelling($0.pinyin) == Lexicon.spelling(written) }) { return true }
+        // Any reading the dictionary has for the word is right: 喝 is hē, and in another sense hè.
+        if let rows = activeLexicon?.rows(forHanzi: hanzi),
+           rows.contains(where: { !$0.isVariant && Lexicon.spelling($0.pinyin) == Lexicon.spelling(written) }) { return true }
         guard let reading = activeLexicon?.reading(of: hanzi, in: note), reading.complete, reading.match == .sameLetters else { return false }
         return Lexicon.spelling(reading.pinyin) == Lexicon.spelling(written)
     }
@@ -275,6 +285,8 @@ struct StarterVocabulary: Sendable {
     /// tone-marked reading of the Hanzi, word by word. English is only ever what the student wrote; none is made up.
     /// Nil when a tone is undecided, nothing is missing, or written English could not be read (Replace would lose it).
     func phraseProposal(for note: ResolvedNote) -> SuggestionProposal? {
+        // Right Pinyin and a meaning: nothing is missing, whichever of the word's readings the dictionary puts first.
+        if note.english.isUsable, pinyinIsComplete(in: note) { return nil }
         guard let lexicon = activeLexicon, note.hanzi.isUsable, let hanzi = note.hanzi.value, FieldValidation.isHanzi(hanzi),
               note.english.status != .unresolved, let reading = lexicon.reading(of: hanzi, in: note), reading.complete else { return nil }
         let written = note.pinyin.isUsable ? note.pinyin.value ?? "" : ""
@@ -366,7 +378,8 @@ struct StarterVocabulary: Sendable {
 
     /// Use the original token ranges so tone marks, spelling and English punctuation survive review.
     private static func writtenFields(in text: String, pinyinRange: Range<Int>?) -> (pinyin: String?, gloss: String?) {
-        let expression = try! NSRegularExpression(pattern: "[\\p{Latin}\\p{M}]+")
+        // A tone digit belongs to its syllable (`xue2 xi2`), not to what follows.
+        let expression = try! NSRegularExpression(pattern: "[\\p{Latin}\\p{M}]+(?:[1-5](?!\\p{N}))?")
         let spans = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text) }
         guard let first = spans.first else { return (nil, nil) }

@@ -99,6 +99,7 @@ enum NoteGrouping {
         }
         var end = start + 1
         while end < tokens.count, isSyllable(folded[end]) || hasDiacritic(tokens[end]) { end += 1 }
+        if let hanzi = result.hanzi, let cut = readingEnd(of: hanzi, in: Array(tokens[start..<end]), vocabulary: vocabulary) { end = start + cut }
         result.pinyin = tokens[start..<end].joined(separator: " ")
         let rest = Array(tokens[..<start]) + Array(tokens[end...])
         if !rest.isEmpty { result.english = rest.joined(separator: " ") }
@@ -207,6 +208,53 @@ enum NoteGrouping {
         return pieces
     }
 
+    /// Whether `latin` spells the Hanzi, in the system's reading of them or any the dictionary has (长: zhang, chang).
+    private static func spells(_ hanzi: String, latin: String) -> Bool {
+        if PinyinContextHint.matches(hanzi: hanzi, latin: latin) { return true }
+        guard let letters = PinyinContextHint.latinLetters(latin) else { return false }
+        return ReadingCrossCheck.romanizations(of: hanzi).contains(letters)
+    }
+
+    /// The Hanzi written just before a piece on its row, if any.
+    private static func hanziBefore(_ piece: Piece, in pieces: [Piece]) -> String? {
+        let b = piece.reading.cell.bounds
+        return pieces.filter { other in
+            let h = other.reading.cell.bounds
+            return other.parsed.hanzi != nil && h.maxX <= b.minX + 1 && min(h.maxY, b.maxY) - max(h.minY, b.minY) > 0.3 * min(h.height, b.height)
+        }.max { $0.reading.cell.bounds.maxX < $1.reading.cell.bounds.maxX }?.parsed.hanzi
+    }
+
+    /// Many English words are also Pinyin syllables (`you`, `he`, `can`, `tea`). After Pinyin that already spells the whole
+    /// Hanzi they are English: the number of `words` that are the Pinyin of `hanzi`, when others without tone marks follow.
+    /// Nil when nothing is certain, and when the words go on to spell a longer dictionary word that begins with the Hanzi
+    /// (`好 hǎo xiang`), unless what follows is one of the Hanzi's own meanings (`长 cháng long`, not 长龙).
+    static func readingEnd(of hanzi: String, in words: [String], vocabulary: StarterVocabulary) -> Int? {
+        guard words.count >= 2 else { return nil }
+        let readings = Set(ReadingCrossCheck.romanizations(of: hanzi) + vocabulary.entries.filter { $0.hanzi == hanzi }.map { $0.syllables.joined() })
+        guard let end = (1..<words.count).first(where: { readings.contains(FieldValidation.letters(Array(words[..<$0]))) }),
+              !words[end...].contains(where: { hasDiacritic($0) || $0.contains(where: \.isNumber) }) else { return nil }
+        let meanings = Set(FieldResolver.dictionaryMeanings(of: hanzi, vocabulary: vocabulary).map { $0.lowercased() })
+        let next = words[end...].joined(separator: " ").lowercased()
+        if meanings.contains(next) || meanings.contains("to " + next) { return end }
+        let longer = Set(vocabulary.entries.filter { $0.hanzi.hasPrefix(hanzi) && $0.hanzi != hanzi }.map { $0.syllables.joined() }
+            + (Lexicon.ifLoaded?.rows(withHanziPrefix: hanzi).filter { $0.hanzi != hanzi && !$0.isReference }.map(\.letters) ?? []))
+        return (end + 1...words.count).contains { longer.contains(FieldValidation.letters(Array(words[..<$0]))) } ? nil : end
+    }
+
+    /// Pinyin and an English word that looks like a syllable, read as one cell (`nǐ you` beside 你).
+    private static func splitEnglishFromPinyin(_ input: [Piece], vocabulary: StarterVocabulary) -> [Piece] {
+        input.map { piece in
+            guard piece.parsed.hanzi == nil, piece.parsed.english == nil, let pinyin = piece.parsed.pinyin,
+                  let hanzi = hanziBefore(piece, in: input) else { return piece }
+            let words = FieldValidation.words(pinyin)
+            guard let end = readingEnd(of: hanzi, in: words, vocabulary: vocabulary) else { return piece }
+            var piece = piece
+            piece.parsed.pinyin = words[..<end].joined(separator: " ")
+            piece.parsed.english = words[end...].joined(separator: " ")
+            return piece
+        }
+    }
+
     /// Pinyin written with a word space (`hǎo | xiang`) is several cells. A Pinyin piece followed on the same row by
     /// pieces that are only Pinyin syllables is one Pinyin field; its syllables are not English and are not lost.
     private static func joinLatinNeighbours(_ input: [Piece], vocabulary: StarterVocabulary) -> [Piece] {
@@ -227,6 +275,14 @@ enum NoteGrouping {
             }.min { $0.1 < $1.1 }
             guard let (j, _) = next else { index += 1; continue }
             let b = pieces[j]
+            // `你 | nǐ | you`: the Pinyin is already whole, so the next word is English, however much it looks like a syllable.
+            let own = FieldValidation.words(a.parsed.pinyin!)
+            if let hanzi = hanziBefore(a, in: pieces),
+               readingEnd(of: hanzi, in: own + FieldValidation.words(b.cellText), vocabulary: vocabulary) == own.count {
+                pieces[j].parsed = Parsed(ambiguousLatin: b.cellText)
+                index += 1
+                continue
+            }
             let cell = NoteLayout.CellCandidate(
                 strokeIndices: (a.reading.cell.strokeIndices + b.reading.cell.strokeIndices).sorted(),
                 bounds: a.reading.cell.bounds.union(b.reading.cell.bounds), column: a.reading.cell.column,
@@ -368,9 +424,9 @@ enum NoteGrouping {
             guard let text = reading.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
             return Piece(reading: reading, parsed: parse(text, vocabulary: vocabulary), cellText: text)
         }
-        let pieces = joinLatinNeighbours(reclassifyMisreadPinyin(
-            joinLatinRuns(joinHanziNeighbours(read, vocabulary: vocabulary), vocabulary: vocabulary),
-            vocabulary: vocabulary), vocabulary: vocabulary)
+        let runs = joinLatinRuns(joinHanziNeighbours(read, vocabulary: vocabulary), vocabulary: vocabulary)
+        let pieces = joinLatinNeighbours(splitEnglishFromPinyin(
+            reclassifyMisreadPinyin(runs, vocabulary: vocabulary), vocabulary: vocabulary), vocabulary: vocabulary)
 
         func field(_ text: String, _ piece: Piece) -> Field {
             Field(text: text, cellText: piece.cellText, strokeIndices: piece.reading.cell.strokeIndices, bounds: piece.reading.cell.bounds)
@@ -402,10 +458,10 @@ enum NoteGrouping {
                 var note: String?
                 var asPinyin = piece.parsed.pinyin != nil
                 if let latin = piece.parsed.ambiguousLatin {
-                    if PinyinContextHint.matches(hanzi: hanzi, latin: latin) { asPinyin = true; score += 4 }
+                    if spells(hanzi, latin: latin) { asPinyin = true; score += 4 }
                 }
                 if piece.parsed.pinyin != nil {
-                    let matches = PinyinContextHint.matches(hanzi: hanzi, latin: piece.parsed.pinyin!)
+                    let matches = spells(hanzi, latin: piece.parsed.pinyin!)
                         || vocabulary.entries.contains { $0.hanzi == hanzi && StarterVocabulary.latinTokens($0.pinyin) == StarterVocabulary.latinTokens(piece.parsed.pinyin!) }
                     if matches { score += 4 } else if PinyinContextHint.romanizedLetters(of: hanzi) != nil {
                         score -= 1.5
@@ -415,6 +471,8 @@ enum NoteGrouping {
                 if !asPinyin, let english = piece.parsed.english ?? piece.parsed.ambiguousLatin,
                    let proposal = vocabulary.proposal(forRecognizedText: hanzi + " " + english),
                    proposal.candidates.first?.hanzi == hanzi { score += 2 }
+                else if !asPinyin, let english = piece.parsed.english ?? piece.parsed.ambiguousLatin,
+                        FieldResolver.dictionaryMeanings(of: hanzi, vocabulary: vocabulary).contains(where: { [english.lowercased(), "to " + english.lowercased()].contains($0.lowercased()) }) { score += 2 }
                 links.append(Link(piece: pieceIndex, anchor: entryIndex, score: score, asPinyin: asPinyin, stacked: relation.stacked, note: note))
             }
         }
@@ -472,7 +530,7 @@ enum NoteGrouping {
             let hanzi = all[index].hanzi?.text
             if let hanzi, let pinyin = all[index].pinyin?.text,
                PinyinContextHint.romanizedLetters(of: hanzi) != nil,
-               !PinyinContextHint.matches(hanzi: hanzi, latin: pinyin),
+               !spells(hanzi, latin: pinyin),
                !vocabulary.entries.contains(where: { $0.hanzi == hanzi && StarterVocabulary.latinTokens($0.pinyin) == StarterVocabulary.latinTokens(pinyin) }) {
                 let note = "Pinyin “\(pinyin)” doesn't match the romanization of \(hanzi)"
                 if !all[index].uncertainty.contains(note) { all[index].uncertainty.append(note) }

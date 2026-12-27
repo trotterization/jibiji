@@ -25,6 +25,8 @@ struct PageFlashcard: Codable, Identifiable, Equatable {
     var dedupeKey: String? = nil
     /// Set when the card came from an accepted inline correction. Optional for older files.
     var correction: CardCorrection? = nil
+    /// The student kept this card after its ink changed: it stands on its own, whatever becomes of its note or its place.
+    var kept: Bool? = nil
     /// Identifies the ink at `sourceBounds` when the card was last matched to it, so writing elsewhere on the page leaves the
     /// card alone. Optional: without it (older files) any change to the page counts.
     var sourceDigest: String? = nil
@@ -401,7 +403,7 @@ final class PageFlashcards {
         }
         // Cards built from a note that no longer matches are re-drafted and flagged; they stay visible.
         for i in cards.indices {
-            guard let c = cards[i].correction, !activeNotes.contains(c.annotationID),
+            guard let c = cards[i].correction, cards[i].kept != true, !activeNotes.contains(c.annotationID),
                   !usedCards.contains(cards[i].id), cards[i].status != .discarded else { continue }
             cards[i].status = .draft
             cards[i].needsReview = true
@@ -434,7 +436,7 @@ final class PageFlashcards {
             if let i = cards.indices.first(where: { i in
                 !matched.contains(i) && !usedCards.contains(cards[i].id) && cards[i].correction == nil
                     && cards[i].status != .discarded && Self.samePlace(cards[i].sourceBounds, line.bounds)
-                    && (cards[i].front == draft.front || (cards[i].status == .draft && !cards[i].edited))
+                    && (Self.sameWord(cards[i], draft) || (cards[i].status == .draft && !cards[i].edited && cards[i].kept != true))
             }) {
                 usedCards.insert(cards[i].id)
                 let sameInk = digest == currentDigest && cards[i].sourceDigest != nil && isCurrent(cards[i])
@@ -515,13 +517,24 @@ final class PageFlashcards {
     func invalidateRemovedCorrections(activeIDs: Set<UUID>) {
         var changed = false
         for i in cards.indices {
-            guard let c = cards[i].correction, cards[i].status == .approved || (cards[i].status == .draft && !cards[i].needsReview),
+            guard let c = cards[i].correction, cards[i].kept != true, cards[i].status == .approved || (cards[i].status == .draft && !cards[i].needsReview),
                   !activeIDs.contains(c.annotationID) else { continue }
             cards[i].status = .draft
             cards[i].needsReview = true
             changed = true
         }
         if changed { save() }
+    }
+
+    /// The same Hanzi with the same Pinyin, or with none on one side. 长 cháng and 长 zhǎng are two words.
+    private static func sameWord(_ card: PageFlashcard, _ draft: FlashcardDraft) -> Bool {
+        guard card.front == draft.front else { return false }
+        func letters(_ back: String) -> String? {
+            let parts = back.components(separatedBy: " — ")
+            return parts.count > 1 ? FieldValidation.letters(FieldValidation.words(parts[0])) : nil
+        }
+        guard let a = letters(card.back), let b = letters(draft.back) else { return true }
+        return a == b
     }
 
     /// Whether one of two notes lies mostly within the other: the same note, before and after it was finished.
@@ -625,8 +638,7 @@ final class PageFlashcards {
     func keep(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }), let digest = currentDigest, !isCurrent(cards[i]) else { return }
         cards[i].status = .draft
-        // It stands on its own now, whatever became of the accepted note it was made from.
-        cards[i].correction = nil
+        cards[i].kept = true
         cards[i].inkDigest = digest
         cards[i].sourceDigest = cards[i].sourceBounds.isEmpty ? nil : regionDigest(cards[i].sourceBounds) ?? Self.noInk
         save()

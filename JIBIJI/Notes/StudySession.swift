@@ -25,24 +25,26 @@ struct StudySession: Equatable {
     /// The side to answer from, and the answer.
     var question: String {
         guard let current else { return "" }
-        return startsWithBack ? Self.split(current.back).meaning : current.front
+        return startsWithBack ? Self.split(current.back, front: current.front).meaning : current.front
     }
     var answer: String {
         guard let current else { return "" }
         guard startsWithBack else { return current.back }
-        return [current.front, Self.split(current.back).pinyin].compactMap { $0 }.joined(separator: "\n")
+        return [current.front, Self.split(current.back, front: current.front).pinyin].compactMap { $0 }.joined(separator: "\n")
     }
 
     /// `hǎo — good` is Pinyin and a meaning; an idiom's `hǔ tóu shé wěi a strong start` is too, without the dash. Showing the
     /// Pinyin with the meaning would give the answer away.
-    private static func split(_ back: String) -> (pinyin: String?, meaning: String) {
+    private static func split(_ back: String, front: String) -> (pinyin: String?, meaning: String) {
         func kind(_ word: Substring) -> FieldValidation.WordKind { FieldValidation.kind(of: String(word), erhua: true) }
         if let dash = back.range(of: " — ") {
             let before = back[..<dash.lowerBound].split(separator: " ")
             let meaning = back[dash.upperBound...].trimmingCharacters(in: .whitespaces)
-            // A dash of the student's own (`a long time — years`) has no Pinyin with tones before it.
-            guard !meaning.isEmpty, before.contains(where: { kind($0) == .pinyinToned }),
-                  before.allSatisfy({ kind($0) != .english }) else { return (nil, back) }
+            // A dash of the student's own (`a long time — years`) has no Pinyin before it: nothing with tones, and nothing that
+            // spells the Hanzi (`ma`, `le`).
+            let spells = ReadingCrossCheck.romanizations(of: front).contains(FieldValidation.letters(before.map(String.init)))
+            let toned = before.contains { kind($0) == .pinyinToned } && before.allSatisfy { kind($0) != .english }
+            guard !meaning.isEmpty, spells || toned else { return (nil, back) }
             return (before.joined(separator: " "), meaning)
         }
         let words = back.split(separator: " ")

@@ -391,6 +391,8 @@ enum FieldResolver {
             // A line read as a whole: leading Pinyin-shaped words are the Pinyin, the rest is English.
             var end = 0
             while end < words.count, kinds[end] != .english { end += 1 }
+            if end > 1, let anchor = result.hanzi ?? contextHanzi,
+               let cut = NoteGrouping.readingEnd(of: anchor, in: Array(words[0..<end]), vocabulary: vocabulary) { end = cut }
             let run = Array(words[0..<end])
             let runKinds = Array(kinds[0..<end])
             let hanziRun = result.hanzi ?? ""
@@ -502,7 +504,13 @@ enum FieldResolver {
         // saw `to seen like`, however many agree.
         let meanings = dictionaryMeanings(of: hanzi, vocabulary: vocabulary)
         let meaningKeys = Set(meanings.map(normalized))
-        let dictionaryPick = ranked.firstIndex { meaningKeys.contains($0.key) }
+        // Only between readings of the same words: `bowl` is a meaning of 碗, but not what `rice bowl` says, and `cat` is not a
+        // better reading of `cats`.
+        let most = ranked[0].key.split(separator: " ").map(String.init)
+        let dictionaryPick = ranked.firstIndex { group in
+            let words = group.key.split(separator: " ").map(String.init)
+            return meaningKeys.contains(group.key) && words.count == most.count && !zip(words, most).contains { isForm($0, of: $1) }
+        }
         let best = ranked[dictionaryPick ?? 0]
         let sources = Array(Set(best.value.map(\.source))).sorted()
         for other in ranked where other.key != best.key { note("English reading not used: “\(other.value[0].text)” (\(Set(other.value.map(\.source)).sorted().joined(separator: ", ")))") }
@@ -532,7 +540,7 @@ enum FieldResolver {
     }
 
     /// Each meaning the dictionary gives these Hanzi, one sense at a time (`to seem like; to look like` gives both halves).
-    private static func dictionaryMeanings(of hanzi: String?, vocabulary: StarterVocabulary) -> [String] {
+    static func dictionaryMeanings(of hanzi: String?, vocabulary: StarterVocabulary) -> [String] {
         guard let hanzi, !hanzi.isEmpty else { return [] }
         var glosses = vocabulary.entries.filter { $0.hanzi == hanzi }.flatMap(\.glosses)
         if let lexicon = Lexicon.ifLoaded {
@@ -544,9 +552,18 @@ enum FieldResolver {
             .filter { !$0.isEmpty && seen.insert(normalized($0)).inserted }
     }
 
+    /// `friends` and `friend`, `women` and `woman`: both right, so neither is a misreading of the other.
+    private static func isForm(_ a: String, of b: String) -> Bool {
+        guard a != b else { return false }
+        let (short, long) = a.count <= b.count ? (a, b) : (b, a)
+        if long.hasPrefix(short) { return ["s", "es", "d", "ed", "n", "en", "r", "er", "ing", "ly", "y"].contains(String(long.dropFirst(short.count))) }
+        return a.count == b.count && a.dropLast(2) == b.dropLast(2) && Set([String(a.suffix(2)), String(b.suffix(2))]) == ["an", "en"]
+    }
+
     /// The written English with its one misread word respelled as a dictionary meaning has it: the same words in the same
     /// order but one, and that one a letter off (two for long words). Anything further from every meaning is the student's
-    /// own wording and is left alone.
+    /// own wording and is left alone. So is a word with no other of the meaning's own words beside it: `disk` beside 盘 is as
+    /// likely meant as `dish`, and `students`, `them` and `women` are right as they are.
     static func respelled(_ written: String, toMatch meanings: [String]) -> String? {
         // Compared without the marks around each word; the student's marks stay.
         func core(_ word: String) -> String { FieldValidation.words(word).first?.lowercased() ?? "" }
@@ -558,6 +575,7 @@ enum FieldResolver {
             let differing = words.indices.filter { core(words[$0]) != core(target[$0]) }
             guard differing.count == 1, let i = differing.first else { continue }
             let (a, b) = (core(words[i]), core(target[i]))
+            guard !isForm(a, of: b), words.indices.contains(where: { $0 != i && core(words[$0]).count >= 3 && core(words[$0]) != "the" }) else { continue }
             guard a.count >= 3, b.count >= 3, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { continue }
             guard StarterVocabulary.editDistance(a, b) <= (b.count >= 7 ? 2 : 1) else { continue }
             var fixed = words

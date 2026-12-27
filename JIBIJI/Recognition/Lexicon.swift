@@ -105,7 +105,7 @@ final class Lexicon: @unchecked Sendable {
             guard fields.count >= 3, Lexicon.isPinyin(fields[1]) else { continue }
             let glosses = fields[2].components(separatedBy: " | ")
             let proper = fields[1].first?.isUppercase == true
-            let variant = glosses.contains { Lexicon.isVariantGloss($0) } && glosses.count <= 2
+            let variant = glosses.allSatisfy { Lexicon.isVariantGloss($0) }
             rows.append(Row(hanzi: String(fields[0]), numbered: String(fields[1]), glosses: glosses, isProperName: proper, isVariant: variant,
                             frequency: fields.count > 3 ? Int(fields[3]) ?? 0 : 0))
         }

@@ -38,6 +38,8 @@ enum PinyinContextHint {
             default: return nil
             }
         }
+        // `lv`, `nv`: the keyboard's spelling of ü.
+        if letters.hasPrefix("lv") || letters.hasPrefix("nv") { letters.replaceSubrange(letters.index(after: letters.startIndex)...letters.index(after: letters.startIndex), with: "u") }
         return letters.count >= minLatinLetters ? letters : nil
     }
 

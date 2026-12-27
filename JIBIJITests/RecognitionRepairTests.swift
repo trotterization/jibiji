@@ -335,6 +335,11 @@ struct RecognitionRepairTests {
         #expect(seemLike([("to seem nice", .pencilKit), ("to seem nice", .paddle)]).english.value == "to seem nice")
         #expect(FieldResolver.respelled("to seen like", toMatch: ["to seem like", "to look like"]) == "to seem like")
         // One letter off two different meanings: no way to tell which was written.
+        // One word alone, or another form of the word, is as likely what was meant.
+        #expect(FieldResolver.respelled("disk", toMatch: ["dish"]) == nil)
+        #expect(FieldResolver.respelled("to convene", toMatch: ["to convoke"]) == nil)
+        #expect(FieldResolver.respelled("good friends", toMatch: ["good friend"]) == nil)
+        #expect(FieldResolver.respelled("young women", toMatch: ["young woman"]) == nil)
         #expect(FieldResolver.respelled("a bat", toMatch: ["a bag", "a bad"]) == nil)
         // Short words are too easily another word to respell.
         #expect(FieldResolver.respelled("to go", toMatch: ["to do"]) == nil)

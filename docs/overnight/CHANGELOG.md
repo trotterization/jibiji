@@ -110,3 +110,20 @@ The first three were mistakes in the section above, found by running probes that
 - `check-screens.sh` now also type-checks the page canvas, the pen tools, the tool bar and the canvas tests: nine app files instead
   of six. No errors were found. A mistake planted in the canvas, and one in its tests, were both caught.
 - The canvas tests still have not run; they need the Simulator.
+
+## Fourth review: what the student wrote stays as written (backlog U1 to U11)
+
+A reviewer ran 3,600 correct notes (Hanzi, Pinyin and a dictionary meaning, read perfectly) through the real code.
+254 came out with wrong English or no card (249 on main). Now it is 10, and none of the wrong cards goes unflagged.
+
+- **English that looks like Pinyin is kept as English**: 你 nǐ *you*, 他 tā *he*, 可以 kěyǐ *can*, 茶 chá *tea*. Once the Pinyin spells
+  all the Hanzi, what follows is English, unless it goes on to spell a longer word (好 hǎo xiang is still 好像).
+- **No word of the student's English is dropped or respelled on its own**: "rice bowl" stays "rice bowl", "disk" is not "dish",
+  "women" is not "woman". A misread word is still corrected when the words around it match a meaning ("to seen like").
+- **Any reading the dictionary has is accepted**: 喝 hē, 妻子 qīzi, 东西 dōngxi, 这 zhè. Right Pinyin is never answered with another reading or a
+  longer word.
+- `lv` and `nv` are read as lü and nü. Tone digits (`xue2 xi2`) stay with the Pinyin.
+- Cards: a kept card is not taken over by another word and keeps its approval. 长 cháng and 长 zhǎng are two cards.
+- English First hides Pinyin that has no tone marks (吗 ma).
+- Checked: new `ClassNotesTests` (30 notes) and 4 card tests; Linux tests 372 + 38 passed; screens type-check. **These readings
+  were perfect by design: this says nothing about how well handwriting is read.** No Simulator or iPad run.
