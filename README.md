@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <strong>Hangzhou, China</strong> &nbsp; · &nbsp; 中文 / English &nbsp; · &nbsp; Early product planning
+  <strong>Hangzhou, China</strong> &nbsp; · &nbsp; 中文 / English &nbsp; · &nbsp; Working prototype
 </p>
 
 <p align="center">
@@ -21,13 +21,27 @@
 
 ---
 
-Jibiji is a planned handwriting-first app for students taking Mandarin class notes. Write with Apple Pencil Pro on an iPad Air (M4), get quiet help with incomplete or uncertain writing, and turn useful material from your pages into flashcards.
+Jibiji is a handwriting-first app for students taking Mandarin class notes. Write with Apple Pencil Pro on an iPad Air (M4), get quiet help with incomplete or uncertain writing, and turn useful material from your pages into flashcards.
 
-> **We're planning the first prototype.** This repository currently contains the product brief and branding. The app and Xcode project are planned.
+> **A working prototype.** The iPad app in this repository saves handwritten pages, suggests completions in place on request, and makes flashcards you can study and export. It is being made reliable on a physical iPad; how well it reads real class handwriting is still being tested. [What works today](#what-works-today)
 
 | 🟡 Write naturally | 🌸 Get help in place | 🟢 Remember more |
 | :--- | :--- | :--- |
 | Mix Chinese characters, pinyin, English, and handwritten annotations on the same page. | Review a tentative completion or correction alongside the ink it refers to. | Generate editable study cards and export them for Quizlet. |
+
+## What works today
+
+| Area | In the app now |
+| :--- | :--- |
+| Notebook | Pages of Apple Pencil ink, saved as you write. Names, colors, pins, folders and your own order. Deleted pages are kept and can be put back. |
+| Suggestions | On request, not automatic. Missing Hanzi, Pinyin, tone marks or meaning are proposed under the note. Replace, edit, choose another match, keep as a note, or skip; Restore brings your ink back. |
+| Dictionary | [CC-CEDICT](https://cc-cedict.org), bundled and offline, with a short curated list ahead of it. |
+| Cards | Vocabulary cards drafted from a page. Edit, approve or discard them, study them, copy or export them for Quizlet. A card needs another approval when its own writing changes. |
+| Privacy | Everything runs on the iPad. The app makes no network requests. |
+
+Not built yet: suggestions after a writing pause, special cards for idioms, grammar and Classical Chinese, arrows and circles as links, decks across pages, and iPhone study. The sections below describe the whole plan, not the current app.
+
+To build it, open `JIBIJI.xcodeproj` in Xcode 27 and run the JIBIJI scheme on an iPad. [START-HERE.md](START-HERE.md) covers signing and the optional recognition models. The logic tests also run [without a Mac](scripts/linux-tests/README.md).
 
 ## The idea
 
@@ -127,7 +141,7 @@ flowchart LR
 
 ## Working together in Xcode and GitHub
 
-GitHub is the team's shared codebase and project brief. A repository maintainer grants each teammate access. Each teammate clones the same repository to their own Mac using [Xcode’s Git integration](https://developer.apple.com/documentation/xcode/configuring-your-xcode-project-to-use-source-control) or Git, then opens the shared Xcode project once it exists.
+GitHub is the team's shared codebase and project brief. A repository maintainer grants each teammate access. Each teammate clones the same repository to their own Mac using [Xcode’s Git integration](https://developer.apple.com/documentation/xcode/configuring-your-xcode-project-to-use-source-control) or Git, then opens the shared Xcode project, `JIBIJI.xcodeproj`.
 
 1. Pull the latest `main` and create a branch for one task.
 2. Make and test changes locally. Commit and push the branch to GitHub.

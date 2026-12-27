@@ -4,7 +4,7 @@
 
 The simulator lacks Simplified Chinese stroke recognition. The fallback reads local ink regions using Vision and, in Debug builds with the optional mobile model installed, PaddleOCR. Neither service uploads the note. Original ink is preserved.
 
-The PP-OCRv5 mobile output dictionary contains 18,383 entries, including Chinese, Latin text, and symbols. This is output coverage, not an accuracy measurement. Suggestions are no longer limited to the seven-entry meanings dictionary: uncertain readings can be reviewed and edited directly.
+The PP-OCRv5 mobile output dictionary contains 18,383 entries, including Chinese, Latin text, and symbols. This is output coverage, not an accuracy measurement. Meanings come from the bundled CC-CEDICT dictionary, and uncertain readings can be reviewed and edited directly.
 
 The decoder now retains five CTC prefix beams instead of using only greedy decoding. Blank paths and repeated symbols are accumulated in log probability space. These alternatives come from model output, not a hardcoded list of expected characters. Candidate correctness remains unverified until the student confirms it.
 

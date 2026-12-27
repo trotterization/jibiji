@@ -280,10 +280,9 @@ enum InlineReplacement {
         for width in widths.dropLast() {
             passed += width
             let expected = whole.minX + whole.width * passed / total
-            let best = gaps.filter { $0.after > (cuts.last ?? -1) }.max {
-                $0.width / whole.height - 1.5 * abs($0.middle - expected) / whole.width
-                    < $1.width / whole.height - 1.5 * abs($1.middle - expected) / whole.width
-            }
+            /// Wide, and near where it is expected.
+            let fit = { (width: CGFloat, middle: CGFloat) in width / whole.height - 1.5 * abs(middle - expected) / whole.width }
+            let best = gaps.filter { $0.after > (cuts.last ?? -1) }.max { fit($0.width, $0.middle) < fit($1.width, $1.middle) }
             guard let best, best.width >= 0.12 * whole.height, abs(best.middle - expected) <= 0.3 * whole.width else { return nil }
             cuts.append(best.after)
         }

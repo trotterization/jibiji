@@ -26,6 +26,14 @@ enum NoteEvidence {
         var alternate = false
         /// Distinct readings corroborate each other; the same reading counted twice does not.
         var source: String { "\(engine.rawValue) \(scope.rawValue)\(field.map { " \($0.rawValue)" } ?? "")" }
+
+        /// The same reading, as one of a larger piece of the note.
+        func placed(_ scope: Scope, in field: NoteGrouping.FieldKind?) -> Reading {
+            var reading = self
+            reading.scope = scope
+            reading.field = field
+            return reading
+        }
     }
 }
 

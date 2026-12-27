@@ -116,11 +116,13 @@ final class Lexicon: @unchecked Sendable {
 
     private static let stateLock = NSLock()
     private static let loadLock = NSLock()
-    nonisolated(unsafe) private static var cached: Lexicon??
+    /// Read and written only while holding `stateLock`.
+    private final class State: @unchecked Sendable { var loaded: Lexicon?? }
+    private static let state = State()
 
     private static func peek() -> Lexicon?? {
         stateLock.lock(); defer { stateLock.unlock() }
-        return cached
+        return state.loaded
     }
 
     /// The bundled dictionary, or nil when the table is missing. Loads it (about a second) on first use and waits for it,
@@ -132,7 +134,7 @@ final class Lexicon: @unchecked Sendable {
         let loaded = Bundle.main.url(forResource: "CEDICT", withExtension: "tsv")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
             .map { Lexicon(tsv: $0) }
-        stateLock.lock(); cached = .some(loaded); stateLock.unlock()
+        stateLock.lock(); state.loaded = .some(loaded); stateLock.unlock()
         return loaded
     }
 

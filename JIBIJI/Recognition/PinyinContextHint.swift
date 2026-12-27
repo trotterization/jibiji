@@ -6,7 +6,7 @@ import Foundation
 /// abstain. No recognizer, no word list, no AI service.
 enum PinyinContextHint {
     /// A "short" Hanzi region.
-    static let hanziLengthRange = 1...6
+    static let hanziLengthRange = (1...6)
     static let minLatinLetters = 2
 
     /// The text when it is entirely Han ideographs (surrounding whitespace ignored) and short; otherwise nil.

@@ -22,26 +22,26 @@ original ink
    - Pinyin: must split into real Mandarin syllables with at most one tone mark per syllable, on a vowel. `hňo` is not Pinyin. A malformed reading of Pinyin stays *Pinyin-unresolved*; it never becomes the English field.
    - English: must not be a romanization (checked against the Hanzi's romanization and Pinyin syllable validity) and not carry tone diacritics.
 5. **Status per field**: `confirmed` (valid and corroborated by another reading or the vocabulary), `tentative` (valid, one source or disputed tones), `unresolved` (no valid reading; the field is empty, not guessed). Replace is always offered (product decision, 2026-11-21): the chip previews the exact text it writes, an unresolved or tentative field shows its caveat on the chip, and Restore brings the original strokes back. An unresolved field is never filled by a guess.
-6. **Nothing is invented.** Unknown words stay unresolved: no English is produced. Only entries of the offline starter vocabulary propose completions.
+6. **Nothing is invented.** Unknown words stay unresolved: no English is produced. Only entries of the offline dictionary (the curated list, then CC-CEDICT) propose completions.
 7. **Accepted fields win.** Cards use the accepted Hanzi/Pinyin/English of a note; a note without approved English makes no card.
 
 ## What semantic verification exists
 
-Honest inventory (`grep` of the whole app and `Config/` finds no `URLSession`, API key, provider setting or network call):
+Updated 2026-12-27. Honest inventory (`grep` of the whole app and `Config/` finds no `URLSession`, API key, provider setting or network call):
 
 | Layer | What it is | Is it AI? |
 |---|---|---|
-| `StarterVocabulary` | 8 hand-written entries (负责 承担 预习 复习 虽然 但是 好像 农夫市集) | No |
+| `StarterVocabulary` | A short curated list, asked first | No |
+| `Lexicon` | CC-CEDICT, bundled offline (CC BY-SA 4.0): Hanzi, Pinyin and glosses. Confirms a note only when all three agree with one entry | No |
 | `PinyinValidator` (new) | Mandarin syllable table (also used by `ReadingCrossCheck`) + tone-mark placement rules | No |
 | `PinyinContextHint` | Foundation Han→Latin transform, used to compare *letters* of a Hanzi with written Latin | No |
 | PencilKit / Vision / Paddle mobile | Handwriting/text recognition; their output is *evidence*, not verification | Recognizers only |
 | Cloud or on-device LLM | **None configured.** | — |
 
-There is no general dictionary and no semantic AI check. Validity checks above say a string is *well-formed Pinyin*, not that it is the right word.
+There is no semantic AI check. The syllable table says a string is *well-formed Pinyin*; the dictionary says it is a word and what the word can mean, not which meaning the student intended.
 
 ### Options for a real semantic layer (not added; each needs a decision)
 
-- **CC-CEDICT** (CC BY-SA 4.0, ~120k entries, free, bundled offline). The natural next step: real dictionary alternatives and glosses with no network and no cost. Needs a licence/attribution decision and an import step.
 - **Apple Foundation Models (on-device, iOS 26+)**: free, private, no upload. Availability on iPad Air (M4) and quality for Mandarin lexicography must be measured before relying on it.
 - **Cloud LLM / dictionary API**: would send note content off the device. Not added. Requires explicit consent (see CLAUDE.md) and a cost decision.
 

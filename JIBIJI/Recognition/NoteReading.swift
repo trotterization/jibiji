@@ -141,11 +141,13 @@ enum NoteReading {
                     let members = cells.filter { !$0.strokeIndices.isEmpty && Set($0.strokeIndices).isSubset(of: Set(field.strokeIndices)) }
                     guard members.count > 1 else { continue }
                     let strokes = field.strokeIndices.map { drawing.strokes[$0] }
-                    for var reading in try await readRegion(strokes) { reading.scope = .field; reading.field = sharesPinyinInk ? nil : kind; evidence.append(reading) }
+                    let more = try await readRegion(strokes)
+                    evidence += more.map { $0.placed(.field, in: sharesPinyinInk ? nil : kind) }
                 }
                 if entry.fields.count > 1 || entry.strokeIndices.count > 1 {
                     let strokes = entry.strokeIndices.map { drawing.strokes[$0] }
-                    for var reading in try await readRegion(strokes) { reading.scope = .entry; reading.field = nil; evidence.append(reading) }
+                    let more = try await readRegion(strokes)
+                    evidence += more.map { $0.placed(.entry, in: nil) }
                 }
             }
             #if DEBUG
