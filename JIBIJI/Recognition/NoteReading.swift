@@ -34,7 +34,7 @@ enum NoteReading {
         readCell: (_ strokes: [PKStroke], _ cell: NoteLayout.CellCandidate) async throws -> CellRead?
     ) async throws -> [RecognizedLine] {
         let rows = NoteLayout.candidates(in: drawing)
-        let cells = mergedCells(rows)
+        var cells = mergedCells(rows)
         // Short Pinyin is hard to read from a tiny crop of one syllable (`xué` alone) and easy to read inside its line.
         // Read each multi-cell row as one line first; when its words line up with the row's cells, each cell gets the
         // word read in context. The cell's own reading stays as evidence beside it.
@@ -57,11 +57,40 @@ enum NoteReading {
             try Task.checkCancellation()
             ownReads[cell.strokeIndices] = try await readCell(cell.strokeIndices.map { drawing.strokes[$0] }, cell)
         }
+        // A row of Pinyin alone whose syllables, read together, spell one dictionary word (`hu tou she wei` → 虎头蛇尾) is
+        // one note: four syllables written side by side are not four notes. Its cells become one before grouping, so a
+        // syllable that is also an English word (`she`) is never taken for a meaning and split off.
+        var phraseRows = Set<[Int]>()
+        for row in rowReads {
+            guard let phrase = phraseReading(row.readings, vocabulary: vocabulary) else { continue }
+            let keys = Set(row.cells.map(\.strokeIndices))
+            guard let at = cells.firstIndex(where: { keys.contains($0.strokeIndices) }) else { continue }
+            var whole = row.cells[0]
+            whole.strokeIndices = row.cells.flatMap(\.strokeIndices).sorted()
+            whole.bounds = row.cells.dropFirst().reduce(whole.bounds) { $0.union($1.bounds) }
+            whole.scale = row.cells.map(\.scale).max() ?? whole.scale
+            cells.removeAll { keys.contains($0.strokeIndices) }
+            cells.insert(whole, at: at)
+            // Readers that spelled the word count as readings of it; the others (`hu you she we`) are kept only as
+            // alternates, so a misread syllable that happens to be English never outvotes the dictionary word.
+            let letters = Lexicon.foldedLetters(phrase.text)
+            let evidence = row.readings.map { reading -> NoteEvidence.Reading in
+                var r = reading
+                r.scope = .cell
+                if Lexicon.foldedLetters(r.text) != letters { r.alternate = true }
+                return r
+            }
+            ownReads[whole.strokeIndices] = CellRead(text: phrase.text, evidence: evidence)
+            phraseRows.insert(whole.strokeIndices)
+            #if DEBUG
+            DebugTrace.log("row read as one word: \(phrase.text)")
+            #endif
+        }
         // Every word of the row must be the kind of writing (Hanzi or Latin) at least one reader saw in its cell. One that
         // is not means the row was miscounted (two Hanzi cells read as one word, say) and every word after it has shifted,
         // so none of that reading's words are used.
         var wordForCell: [[Int]: NoteEvidence.Reading] = [:]
-        for row in rowReads {
+        for row in rowReads where !phraseRows.contains(row.cells.flatMap(\.strokeIndices).sorted()) {
             for reading in row.readings {
                 let words = rowWords(in: reading.text)
                 guard words.count == row.cells.count, zip(row.cells, words).allSatisfy({ cell, word in
@@ -98,7 +127,9 @@ enum NoteReading {
         for entry in NoteGrouping.entries(from: readings, vocabulary: vocabulary) {
             try Task.checkCancellation()
             var evidence = cellEvidence(for: entry, cells: cells, reads: reads)
-            if let readRegion {
+            // A phrase row was already read whole; reading the same ink again would only bring back the misreadings.
+            let isPhrase = phraseRows.contains(entry.strokeIndices.sorted())
+            if let readRegion, !isPhrase {
                 // Whole-line context is kept beside the per-field readings: the note as one line, and each Latin
                 // field's strokes together (`hǎo` + `xiang`), read by every engine before anything is decided.
                 for kind in NoteGrouping.FieldKind.allCases {
@@ -128,6 +159,30 @@ enum NoteReading {
             if let line = built { lines.append(line) }
         }
         return lines
+    }
+
+    /// The first of a row's readings that is Pinyin alone (two or more syllables, no Hanzi, no English-only word) and spells,
+    /// letter for letter, one dictionary word with at least as many syllables as were written and tones that agree with any
+    /// written marks. Nil for anything else, so ordinary rows are read as before.
+    static func phraseReading(_ readings: [NoteEvidence.Reading], vocabulary: StarterVocabulary) -> NoteEvidence.Reading? {
+        readings.first { spellsOneWord($0.text, vocabulary: vocabulary) }
+    }
+
+    /// Whether text is Pinyin alone (two or more syllables, no Hanzi, no English-only word) that spells, letter for letter,
+    /// one dictionary word with at least as many syllables as were written and tones that agree with any written marks.
+    static func spellsOneWord(_ text: String, vocabulary: StarterVocabulary) -> Bool {
+        let words = FieldValidation.words(text)
+        guard words.count >= 2, !containsHanzi(text),
+              words.allSatisfy({ [.pinyinToned, .pinyinPlain].contains(FieldValidation.kind(of: $0)) }) else { return false }
+        let letters = Lexicon.foldedLetters(text)
+        let marks = Lexicon.writtenMarks(text)
+        let starter = vocabulary.entries.contains {
+            $0.syllables.count >= words.count && $0.syllables.joined() == letters && Lexicon.isSubsequence(marks, of: Lexicon.writtenMarks($0.pinyin))
+        }
+        if starter { return true }
+        return Lexicon.shared?.rows(forLetters: letters).contains {
+            !$0.isReference && $0.tones.count >= max(words.count, 2) && Lexicon.isSubsequence(marks, of: $0.tones)
+        } ?? false
     }
 
     /// Which engine's whole-row reading is tried first: the larger Paddle model, then the mobile one, then the rest.
