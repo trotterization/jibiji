@@ -32,7 +32,10 @@ enum PinyinValidator {
     private static let vowels = Set("aeiou")
 
     /// Analyses one whitespace-free word (apostrophes allowed as syllable separators).
-    static func analyze(_ word: String) -> Verdict {
+    ///
+    /// An r joined to the end of the word (`nǎr`, `yìdiǎnr`) is part of its last syllable. English has many words of that
+    /// shape (`her`, `bar`), so it counts only when the word carries a tone, or when `erhua` says its Hanzi has 儿.
+    static func analyze(_ word: String, erhua: Bool = false) -> Verdict {
         var letters: [Character] = []
         var marks: [Int: Int] = [:]           // letter index → tone from a combining mark
         var digits: [Int: Int] = [:]          // boundary (letters before it) → tone digit
@@ -65,20 +68,24 @@ enum PinyinValidator {
         let toneBoundaries = Set(digits.keys)
         let forced = breaks.union(toneBoundaries)
 
+        let joinedR = (erhua || evidence) && folded.last == "r"
+
         // best[i]: the fewest syllables splitting the first i letters, honouring forced boundaries and one tone per syllable.
         var best = [[Syllable]?](repeating: nil, count: folded.count + 1)
         best[0] = []
         for end in 1...folded.count {
-            for length in 1...min(6, end) {
+            for length in 1...min(7, end) {
                 let start = end - length
                 guard let before = best[start] else { continue }
-                // No forced boundary may fall inside the syllable.
-                if forced.contains(where: { $0 > start && $0 < end }) { continue }
                 let text = String(folded[start..<end])
-                guard ReadingCrossCheck.syllables.contains(text) else { continue }
+                let endsInR = joinedR && end == folded.count && length > 1 && !ReadingCrossCheck.syllables.contains(text)
+                guard ReadingCrossCheck.syllables.contains(endsInR ? String(text.dropLast()) : text) else { continue }
+                // No forced boundary may fall inside the syllable, except a tone digit written before a joined r (`dian3r`).
+                if forced.contains(where: { $0 > start && $0 < end && !(endsInR && $0 == end - 1 && digits[$0] != nil) }) { continue }
                 let markTones = marks.filter { $0.key >= start && $0.key < end }.map(\.value)
                 guard markTones.count <= 1 else { continue }
-                let digitTone = digits[end]
+                guard digits[end] == nil || !endsInR || digits[end - 1] == nil else { continue }
+                let digitTone = digits[end] ?? (endsInR ? digits[end - 1] : nil)
                 guard markTones.isEmpty || digitTone == nil else { continue }
                 let candidate = before + [Syllable(letters: text, tone: markTones.first ?? digitTone)]
                 if best[end] == nil || candidate.count < best[end]!.count { best[end] = candidate }
@@ -89,12 +96,12 @@ enum PinyinValidator {
     }
 
     /// Valid only when every word is valid Pinyin.
-    static func analyze(words: [String]) -> Verdict {
+    static func analyze(words: [String], erhua: Bool = false) -> Verdict {
         var all: [Syllable] = []
         var evidence = false
         var valid = !words.isEmpty
         for word in words {
-            let verdict = analyze(word)
+            let verdict = analyze(word, erhua: erhua)
             evidence = evidence || verdict.toneEvidence
             if case .valid(let s) = verdict { all += s } else { valid = false }
         }
@@ -109,6 +116,32 @@ enum FieldValidation {
         text.split(whereSeparator: \.isWhitespace).map { token in
             token.trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.symbols).subtracting(CharacterSet(charactersIn: "'’")))
         }.filter { !$0.isEmpty }
+    }
+
+    /// English as the student wrote it: the marks that belong to it (`to know; to recognize`, `hot, spicy (food)`,
+    /// `to prepare?`) are kept, and the stray ones readers add around words are dropped. Each word of the result is one
+    /// word of `words(_:)`, so the two can be cut at the same place.
+    static func writtenEnglish(_ text: String) -> String {
+        let kept = CharacterSet(charactersIn: "'’,;:?!()，；：？！（）")
+        let stray = CharacterSet.punctuationCharacters.union(.symbols).subtracting(kept)
+        var tokens = text.split(whereSeparator: \.isWhitespace).filter { $0.contains { $0.isLetter || $0.isNumber } }
+            .map { $0.trimmingCharacters(in: stray) }
+        // A bracket with no partner is a stray mark.
+        var open: [(token: Int, offset: Int)] = [], unmatched: [(token: Int, offset: Int)] = []
+        for (t, token) in tokens.enumerated() {
+            for (o, character) in token.enumerated() {
+                if "(（".contains(character) { open.append((t, o)) }
+                if ")）".contains(character), open.popLast() == nil { unmatched.append((t, o)) }
+            }
+        }
+        for place in (unmatched + open).sorted(by: { ($0.token, $0.offset) > ($1.token, $1.offset) }) {
+            tokens[place.token].remove(at: tokens[place.token].index(tokens[place.token].startIndex, offsetBy: place.offset))
+        }
+        // Nothing separates before the first word or after the last one, but a question or a closing bracket may end it.
+        var result = tokens.joined(separator: " ")
+        while let first = result.first, !first.isLetter, !first.isNumber, !"(（'’".contains(first) { result.removeFirst() }
+        while let last = result.last, ",;:，；：".contains(last) { result.removeLast() }
+        return result
     }
 
     static func isHanzi(_ text: String) -> Bool {
@@ -126,9 +159,9 @@ enum FieldValidation {
         case english
     }
 
-    static func kind(of word: String) -> WordKind {
+    static func kind(of word: String, erhua: Bool = false) -> WordKind {
         if word.unicodeScalars.contains(where: { (0x3400...0x9FFF).contains($0.value) }) { return .english }
-        switch PinyinValidator.analyze(word) {
+        switch PinyinValidator.analyze(word, erhua: erhua) {
         case .valid(let s): return s.contains { $0.tone != nil } ? .pinyinToned : .pinyinPlain
         case .invalid(let evidence): return evidence ? .pinyinMalformed : .english
         }
@@ -141,7 +174,7 @@ enum FieldValidation {
     /// allowing the Pinyin to be longer (the word is only partly written in Hanzi) or shorter (partly written in Pinyin).
     static func fitsHanzi(_ letters: String, hanzi: String, vocabulary: StarterVocabulary) -> Bool {
         guard !letters.isEmpty, !hanzi.isEmpty else { return false }
-        var expected = [ReadingCrossCheck.romanization(of: hanzi)]
+        var expected = ReadingCrossCheck.romanizations(of: hanzi)
         for entry in vocabulary.entries where entry.hanzi.hasPrefix(hanzi) || hanzi.hasPrefix(entry.hanzi) {
             expected.append(entry.syllables.joined())
         }
@@ -152,7 +185,7 @@ enum FieldValidation {
     static func isEnglish(_ text: String, hanzi: String?, vocabulary: StarterVocabulary) -> Bool {
         let words = words(text)
         guard !words.isEmpty, words.contains(where: { $0.contains(where: \.isLetter) }) else { return false }
-        let kinds = words.map(kind(of:))
+        let kinds = words.map { kind(of: $0) }
         if kinds.contains(.pinyinToned) || kinds.contains(.pinyinMalformed) { return false }
         if kinds.allSatisfy({ $0 == .pinyinPlain }), let hanzi, fitsHanzi(letters(words), hanzi: hanzi, vocabulary: vocabulary) { return false }
         // At least one word must be a real English word (iOS's on-device spell checker, or a starter-vocabulary gloss).

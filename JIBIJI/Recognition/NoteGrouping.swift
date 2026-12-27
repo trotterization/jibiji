@@ -177,9 +177,9 @@ enum NoteGrouping {
                 return cell.minX >= b.maxX - 1 && min(b.maxY, cell.maxY) - max(b.minY, cell.minY) > 0.3 * min(b.height, cell.height)
             }.min { $0.reading.cell.bounds.maxX < $1.reading.cell.bounds.maxX ? false : true }
             guard let hanzi = anchor?.parsed.hanzi else { continue }
-            let rom = ReadingCrossCheck.romanization(of: hanzi)
+            let rom = ReadingCrossCheck.romanizations(of: hanzi)
             let vocab = vocabulary.entries.filter { $0.hanzi.hasPrefix(hanzi) }.map { $0.syllables.joined() }
-            let near = letters.count <= 8 && ([rom] + vocab).contains { target in
+            let near = letters.count <= 8 && (rom + vocab).contains { target in
                 !target.isEmpty && ((max(1, letters.count - 1))...(letters.count + 1)).contains { n in
                     n <= target.count && StarterVocabulary.editDistance(letters, String(target.prefix(n))) <= 1
                 }
@@ -188,7 +188,7 @@ enum NoteGrouping {
             // words (`none fu shi ji`): the leading words that spell the Hanzi's reading, within a few letters, are the
             // Pinyin, and the rest stays English.
             let words = english.split(separator: " ").map(String.init)
-            if !near, let lead = ([rom] + vocab).compactMap({ StarterVocabulary.leadingRun(of: words, near: $0) }).min(by: { $0.distance < $1.distance }) {
+            if !near, let lead = (rom + vocab).compactMap({ StarterVocabulary.leadingRun(of: words, near: $0) }).min(by: { $0.distance < $1.distance }) {
                 var parsed = p.parsed
                 parsed.pinyin = words[..<lead.count].joined(separator: " ")
                 parsed.english = lead.count < words.count ? words[lead.count...].joined(separator: " ") : nil
@@ -300,7 +300,7 @@ enum NoteGrouping {
             }
             guard chain.count >= 2 else { continue }
 
-            let targets = [ReadingCrossCheck.romanization(of: hanzi)]
+            let targets = ReadingCrossCheck.romanizations(of: hanzi)
                 + vocabulary.entries.filter { $0.hanzi == hanzi }.map { $0.syllables.joined() }
             let names = Set(chain.flatMap { $0.reading.engines.keys }).sorted()
             let views = names.map { name in chain.map { FieldValidation.words($0.reading.engines[name] ?? $0.cellText) } }

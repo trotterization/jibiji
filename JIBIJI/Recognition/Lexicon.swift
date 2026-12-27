@@ -225,6 +225,30 @@ final class Lexicon: @unchecked Sendable {
         }?.gloss
     }
 
+    /// Pinyin compared as spelling: case, spaces and the apostrophe between syllables (`píng'ān`, `píng ān`) say nothing
+    /// about which word it is.
+    static func spelling(_ pinyin: String) -> String {
+        pinyin.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace && !"'’".contains($0) }
+    }
+
+    /// Whether `english` is a meaning the dictionary gives this word with this reading: one of its senses, or several of
+    /// them written together (`to know; to recognize`). A leading `to` or article and any note in brackets do not matter.
+    /// Anything else, including the student's own paraphrase, is not: the dictionary cannot vouch for it.
+    func confirms(_ english: String, as hanzi: String, pinyin: String) -> Bool {
+        guard !english.contains("?"), !english.contains("？") else { return false }
+        func key(_ text: String) -> String {
+            var words = FieldValidation.words(text.replacingOccurrences(of: "\\([^)]*\\)", with: " ", options: .regularExpression).lowercased())
+            if words.count > 1, ["to", "a", "an", "the"].contains(words[0]) { words.removeFirst() }
+            return words.joined(separator: " ")
+        }
+        let rows = rows(forHanzi: hanzi).filter { Lexicon.spelling($0.pinyin) == Lexicon.spelling(pinyin) && !$0.isVariant }
+        let senses = rows.flatMap { Lexicon.cleanSenses($0.glosses, readable: true) }
+        let known = Set((senses + senses.flatMap { $0.components(separatedBy: ";") }).map(key)).subtracting([""])
+        if known.contains(key(english)) { return true }
+        let parts = english.components(separatedBy: CharacterSet(charactersIn: ";,；，")).map(key).filter { !$0.isEmpty }
+        return parts.count > 1 && parts.allSatisfy(known.contains)
+    }
+
     private func phraseReading(_ hanzi: String, written: String?) -> (pinyin: String, complete: Bool)? {
         let chars = Array(hanzi)
         guard !chars.isEmpty, chars.count <= 24,

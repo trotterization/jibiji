@@ -62,8 +62,6 @@ enum FlashcardExtractor {
                 // The dictionary reading is the evidence when the letters agree; written tones that conflict are kept and flagged.
                 if RecognitionCrossCheck.pinyinAgrees(written, with: entry.pinyin) { pinyin = entry.pinyin } else { review = true }
             }
-        } else if entry == nil {
-            review = true   // a term the starter vocabulary has never heard of
         }
         if let entry {
             // No Pinyin written beside English: the card still shows the known reading.
@@ -76,17 +74,23 @@ enum FlashcardExtractor {
                 pinyin = entry.pinyin
                 review = true
             }
-        } else if let reading = lexicon?.reading(of: hanzi, in: resolved), reading.match != .tonesDiffer {
+        } else {
             // A term the starter list does not know: the same dictionary reading Suggest offers. Tones the student wrote
-            // that disagree with it stay theirs, flagged.
-            pinyin = reading.pinyin
+            // that disagree with it stay theirs. The student checks the card unless what they wrote is that reading, in full.
+            let reading = lexicon?.reading(of: hanzi, in: resolved)
+            if !(reading?.complete == true && reading.map { Lexicon.spelling($0.pinyin) } == pinyin.map(Lexicon.spelling)) { review = true }
+            if let reading, reading.match != .tonesDiffer { pinyin = reading.pinyin }
         }
+        // The same Pinyin, spelled with an apostrophe (`píng'ān`), stays as the student wrote it.
+        if resolved.pinyin.isUsable, let written = resolved.pinyin.value, written.contains(where: "'’".contains),
+           pinyin.map(Lexicon.spelling) == Lexicon.spelling(written) { pinyin = written }
         var gloss = resolved.english.isUsable ? resolved.english.value : nil
-        if resolved.english.status == .tentative { review = true }
+        if resolved.english.status == .tentative || resolved.english.respelled { review = true }
         var back: String
         if let written = gloss {
             let grounded = entry?.glosses.contains { $0.caseInsensitiveCompare(written) == .orderedSame } ?? false
-            if !grounded { review = true }
+            let confirmed = pinyin.map { lexicon?.confirms(written, as: hanzi, pinyin: $0) ?? false } ?? false
+            if !grounded, !confirmed { review = true }
             if written.contains("?") || written.contains("？") { review = true }
             back = pinyin.map { "\($0) — \(written)" } ?? written
         } else {
@@ -96,14 +100,14 @@ enum FlashcardExtractor {
                 back = "\(pinyin ?? entry.pinyin) — \(entry.glosses[0])"
             } else if let pinyin, let meaning = lexicon?.gloss(of: hanzi, pinyin: pinyin) {
                 gloss = meaning
+                review = true   // a meaning the student did not write
                 back = "\(pinyin) — \(meaning)"
             } else {
                 return nil
             }
         }
-        func plain(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace } }
         let writtenPinyin = resolved.pinyin.isUsable ? resolved.pinyin.value : nil
-        let pinyinFilled = pinyin.map { card in writtenPinyin.map { plain($0) != plain(card) } ?? true } ?? false
+        let pinyinFilled = pinyin.map { card in writtenPinyin.map { Lexicon.spelling($0) != Lexicon.spelling(card) } ?? true } ?? false
         let glossFilled = !(resolved.english.isUsable && resolved.english.value != nil)
         var draft = FlashcardDraft(front: hanzi, back: back, kind: .vocabulary, sourceText: line.rawText, needsReview: review)
         draft.filled = pinyinFilled || glossFilled

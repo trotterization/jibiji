@@ -6,10 +6,10 @@ States: done, doing, todo, needs Xcode, owner decides.
 | # | Pri | Item | State |
 | --- | --- | --- | --- |
 | A | P1 | Page can scroll without end after #47 (overscroll grows the page) | todo |
-| 2 | P1 | Suggest "repairs" notes that are already complete and correct | todo |
-| 3 | P1 | děi, zhèi and erhua Pinyin rejected as malformed | todo |
-| 4 | P1 | English on cards loses its punctuation | todo |
-| 5 | P1 | Nearly every card says Needs review | todo |
+| 2 | P1 | Suggest "repairs" notes that are already complete and correct | done |
+| 3 | P1 | děi, zhèi and erhua Pinyin rejected as malformed | done |
+| 4 | P1 | English on cards loses its punctuation | done |
+| 5 | P1 | Nearly every card says Needs review | done |
 | 6 | P1 | A failed New Page moves the wrong page into a folder | todo |
 | 7 | P1 | A failed reading is cached until the ink changes | todo |
 | 1 | P1 | One new stroke un-approves every card on the page | todo |
@@ -17,7 +17,7 @@ States: done, doing, todo, needs Xcode, owner decides.
 | 8 | P1 | A damaged page list locks the whole notebook | todo |
 | 10 | P2 | Damaged library, card and note files stay read-only without saying so | todo |
 | 11 | P2 | Save failures are barely visible and not retried | todo |
-| 12 | P2 | Apostrophes in Pinyin treated as something filled in | todo |
+| 12 | P2 | Apostrophes in Pinyin treated as something filled in | done |
 | 17 | P2 | A discarded out-of-date card can't be brought back | todo |
 | 18 | P2 | Saving a blank card edit silently does nothing | todo |
 | 19 | P2 | Approve all cards that need no review | todo |

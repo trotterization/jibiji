@@ -48,6 +48,9 @@ struct ResolvedField: Equatable, Sendable {
     /// The reading sources that agree with `value`.
     var sources: [String] = []
 
+    /// The value is the dictionary's spelling of a word every reader misread, not exactly what any of them saw.
+    var respelled = false
+
     static let absent = ResolvedField(value: nil, status: .absent)
     var isUsable: Bool { value != nil && (status == .confirmed || status == .tentative) }
     var isSolid: Bool { status == .confirmed || status == .absent }
@@ -143,6 +146,7 @@ enum FieldResolver {
             let parsed = parse(reading, vocabulary: vocabulary, contextHanzi: entry.hanzi?.text)
             return parsed.placedPinyin ? parsed.english.map { FieldValidation.letters(FieldValidation.words($0)) } : nil
         }.filter { !$0.isEmpty })
+        let erhua = entry.hanzi?.text.contains("儿") ?? false
         let beginning = entry.pinyin == nil ? pinyinBeginning(in: evidence, hanzi: entry.hanzi?.text) : nil
         for reading in evidence {
             if reading.alternate { note("Alternate reading: “\(reading.text)” (\(reading.engine.rawValue))"); continue }
@@ -157,7 +161,7 @@ enum FieldResolver {
                     // reading of that ink is English.
                     note("Misread Pinyin, not English: “\(words[..<count].joined(separator: " "))” (\(reading.source))")
                     pinyinSeen = true
-                    parsed.english = count < words.count ? words[count...].joined(separator: " ") : nil
+                    parsed.english = count < words.count ? englishTail(of: whole, from: count) : nil
                     if parsed.english == nil { misfiled = true }
                 }
             }
@@ -169,7 +173,7 @@ enum FieldResolver {
             // One cell of a multi-cell field (`xiang` of `hǎo xiang`) is a piece, not an answer for the whole field.
             // Its text still reaches the field through the grouping's joined text; here it is only a diagnostic.
             if reading.partial {
-                if let p = parsed.pinyin, !PinyinValidator.analyze(words: p).isValid {
+                if let p = parsed.pinyin, !PinyinValidator.analyze(words: p, erhua: erhua).isValid {
                     note("Pinyin piece rejected: “\(p.joined(separator: " "))” (\(reading.source))")
                 }
                 continue
@@ -178,7 +182,7 @@ enum FieldResolver {
             if let p = parsed.pinyin {
                 pinyinSeen = true
                 if reading.scope != .cell || reading.field == .pinyin { pinyinLetters.append(FieldValidation.letters(p)) }
-                let verdict = PinyinValidator.analyze(words: p)
+                let verdict = PinyinValidator.analyze(words: p, erhua: erhua)
                 if verdict.isValid {
                     pinyin.append(Candidate(text: p.joined(separator: " "), source: reading.source, toned: verdict.isToned, rank: rank(reading)))
                 } else {
@@ -325,7 +329,13 @@ enum FieldResolver {
                 if distance <= tail.count / 3, distance < whole, best == nil || distance < best!.distance { best = (start, distance) }
             }
         }
-        return best.map { words[$0.start...].joined(separator: " ") }
+        return best.map { englishTail(of: text, from: $0.start) }
+    }
+
+    /// The words of `text` from word `start` on, as written.
+    private static func englishTail(of text: String, from start: Int) -> String {
+        let tokens = text.split(whereSeparator: \.isWhitespace).filter { !FieldValidation.words(String($0)).isEmpty }
+        return FieldValidation.writtenEnglish(tokens.dropFirst(start).joined(separator: " "))
     }
 
     /// The text of a reading with its Hanzi removed.
@@ -341,9 +351,13 @@ enum FieldResolver {
         let runs = StarterVocabulary.hanziRuns(in: text)
         if let first = runs.first, reading.field != .english, reading.field != .pinyin { result.hanzi = first }
         let latin = text.unicodeScalars.map { (0x3400...0x9FFF).contains($0.value) ? " " : String($0) }.joined()
-        let words = FieldValidation.words(latin).filter { $0.contains(where: \.isLetter) || $0.contains(where: \.isNumber) }
-        guard !words.isEmpty else { return result }
-        let kinds = words.map(FieldValidation.kind(of:))
+        // The words stripped of the marks around them, for telling Pinyin from English, and beside each the text it was in.
+        let tokens = latin.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.contains { $0.isLetter || $0.isNumber } }
+        let words = tokens.flatMap(FieldValidation.words)
+        guard !words.isEmpty, words.count == tokens.count else { return result }
+        let erhua = (result.hanzi ?? contextHanzi)?.contains("儿") ?? false
+        let kinds = words.map { FieldValidation.kind(of: $0, erhua: erhua) }
+        func english(from start: Int) -> String { FieldValidation.writtenEnglish(tokens[start...].joined(separator: " ")) }
 
         switch reading.field {
         case .hanzi?:
@@ -352,17 +366,17 @@ enum FieldResolver {
             result.pinyin = words
         case .english?:
             // A reading of the English field that is really Pinyin is not English.
-            result.english = words.joined(separator: " ")
+            result.english = english(from: 0)
         case nil:
             // The leading words that spell the note's Hanzi within a few letters (`none fu shi ji` for 农夫市集) are its Pinyin,
             // however garbled; the rest is English. Validation of that Pinyin happens later, as for any other reading.
             if let anchor = result.hanzi ?? contextHanzi {
-                let targets = [ReadingCrossCheck.romanization(of: anchor)]
+                let targets = ReadingCrossCheck.romanizations(of: anchor)
                     + vocabulary.entries.filter { $0.hanzi == anchor }.map { $0.syllables.joined() }
                 if let lead = targets.compactMap({ StarterVocabulary.leadingRun(of: words, near: $0) }).min(by: { $0.distance < $1.distance }) {
                     result.pinyin = Array(words[..<lead.count])
                     result.placedPinyin = true
-                    if lead.count < words.count { result.english = words[lead.count...].joined(separator: " ") }
+                    if lead.count < words.count { result.english = english(from: lead.count) }
                     return result
                 }
             }
@@ -377,13 +391,12 @@ enum FieldResolver {
             let evidence = runKinds.contains(.pinyinToned) || runKinds.contains(.pinyinMalformed)
             if !run.isEmpty, evidence || anchored {
                 result.pinyin = run
-                let rest = Array(words[end...])
-                if !rest.isEmpty { result.english = rest.joined(separator: " ") }
+                if end < words.count { result.english = english(from: end) }
             } else if !run.isEmpty, runKinds.allSatisfy({ $0 == .pinyinPlain }), words.count == run.count {
                 // Plain syllables with nothing to anchor them: Pinyin or English, decided by the grouping.
-                result.english = run.joined(separator: " ")
+                result.english = english(from: 0)
             } else {
-                result.english = words.joined(separator: " ")
+                result.english = english(from: 0)
             }
         }
         return result
@@ -391,8 +404,9 @@ enum FieldResolver {
 
     // MARK: - Choosing a value for each field
 
+    /// The words alone, for comparing: readings that differ only in case, spacing or punctuation agree.
     private static func normalized(_ text: String) -> String {
-        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        FieldValidation.words(text.lowercased()).joined(separator: " ")
     }
 
     private static func pickHanzi(_ candidates: [Candidate], entry: NoteGrouping.Entry, vocabulary: StarterVocabulary, note: (String) -> Void) -> ResolvedField {
@@ -484,7 +498,15 @@ enum FieldResolver {
         let best = ranked[dictionaryPick ?? 0]
         let sources = Array(Set(best.value.map(\.source))).sorted()
         for other in ranked where other.key != best.key { note("English reading not used: “\(other.value[0].text)” (\(Set(other.value.map(\.source)).sorted().joined(separator: ", ")))") }
-        var value = best.value.min { $0.rank < $1.rank }!.text
+        // Readers that agree on the words may differ on the marks between them: the spelling most of them saw, never the
+        // layout's own text, which keeps no punctuation, while a reader has one.
+        let read = best.value.filter { independent([$0.source]) > 0 }
+        let spellings = Dictionary(grouping: read.isEmpty ? best.value : read, by: \.text)
+        var value = spellings.min { a, b in
+            if a.value.count != b.value.count { return a.value.count > b.value.count }
+            let ra = a.value.map(\.rank).min() ?? 9, rb = b.value.map(\.rank).min() ?? 9
+            return ra != rb ? ra < rb : a.key < b.key
+        }!.key
         var corrected = false
         if dictionaryPick == nil, let fixed = respelled(value, toMatch: meanings) {
             // Every reader made the same slip, into another real word: only that word takes the dictionary's spelling.
@@ -497,7 +519,8 @@ enum FieldResolver {
         let confirmed = independent(sources) >= 2 || grounded
         let disputed = ranked.count > 1 && dictionaryPick == nil
         return ResolvedField(value: value, status: confirmed && !disputed ? .confirmed : .tentative,
-                             note: disputed ? "the readings differ" : (confirmed ? nil : "only one reader could read it"), sources: sources)
+                             note: disputed ? "the readings differ" : (confirmed ? nil : "only one reader could read it"),
+                             sources: sources, respelled: corrected)
     }
 
     /// Each meaning the dictionary gives these Hanzi, one sense at a time (`to seem like; to look like` gives both halves).
@@ -517,18 +540,21 @@ enum FieldResolver {
     /// order but one, and that one a letter off (two for long words). Anything further from every meaning is the student's
     /// own wording and is left alone.
     static func respelled(_ written: String, toMatch meanings: [String]) -> String? {
+        // Compared without the marks around each word; the student's marks stay.
+        func core(_ word: String) -> String { FieldValidation.words(word).first?.lowercased() ?? "" }
         let words = written.split(whereSeparator: \.isWhitespace).map(String.init)
         var fixes = Set<String>()
         for meaning in meanings {
             let target = meaning.split(whereSeparator: \.isWhitespace).map(String.init)
             guard target.count == words.count else { continue }
-            let differing = words.indices.filter { words[$0].lowercased() != target[$0].lowercased() }
+            let differing = words.indices.filter { core(words[$0]) != core(target[$0]) }
             guard differing.count == 1, let i = differing.first else { continue }
-            let (a, b) = (words[i].lowercased(), target[i].lowercased())
+            let (a, b) = (core(words[i]), core(target[i]))
             guard a.count >= 3, b.count >= 3, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { continue }
             guard StarterVocabulary.editDistance(a, b) <= (b.count >= 7 ? 2 : 1) else { continue }
             var fixed = words
-            fixed[i] = words[i].first?.isUppercase == true ? b.prefix(1).uppercased() + b.dropFirst() : b
+            guard let place = words[i].range(of: a, options: .caseInsensitive) else { continue }
+            fixed[i].replaceSubrange(place, with: words[i][place].first?.isUppercase == true ? b.prefix(1).uppercased() + b.dropFirst() : b)
             fixes.insert(fixed.joined(separator: " "))
         }
         // Two meanings each one letter away (`bat` → `bag`, `bad`): no way to tell which was written.

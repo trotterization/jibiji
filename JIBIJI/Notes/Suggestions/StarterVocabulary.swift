@@ -262,6 +262,15 @@ struct StarterVocabulary: Sendable {
         )
     }
 
+    /// Whether the note's Pinyin is already the dictionary's reading of its Hanzi, tones and all. Nothing about it needs
+    /// repairing, whatever other readings of the ink look like.
+    func pinyinIsComplete(in note: ResolvedNote) -> Bool {
+        guard note.hanzi.isUsable, let hanzi = note.hanzi.value, note.pinyin.isUsable, let written = note.pinyin.value else { return false }
+        if entries.contains(where: { $0.hanzi == hanzi && Lexicon.spelling($0.pinyin) == Lexicon.spelling(written) }) { return true }
+        guard let reading = activeLexicon?.reading(of: hanzi, in: note), reading.complete, reading.match == .sameLetters else { return false }
+        return Lexicon.spelling(reading.pinyin) == Lexicon.spelling(written)
+    }
+
     /// A note whose Hanzi is written but is not one dictionary word, or whose English is the student's own: the dictionary's
     /// tone-marked reading of the Hanzi, word by word. English is only ever what the student wrote; none is made up.
     /// Nil when a tone is undecided, nothing is missing, or written English could not be read (Replace would lose it).
@@ -274,8 +283,7 @@ struct StarterVocabulary: Sendable {
         case .notWritten: state = .notWritten
         case .misread: state = .possibleSpelling(written: written.isEmpty ? note.latinEvidence.first ?? "" : written)
         case .sameLetters, .tonesDiffer:
-            let flat = { (text: String) in text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace } }
-            state = Self.toneState(written: flat(written), expected: flat(reading.pinyin), display: written)
+            state = Self.toneState(written: Lexicon.spelling(written), expected: Lexicon.spelling(reading.pinyin), display: written)
         }
         guard state != .correct else { return nil }
         let english = note.english.isUsable ? note.english.value ?? "" : ""

@@ -582,6 +582,8 @@ final class PageSuggestionModel {
                 status = .message(unreadable.filter { seen.insert($0).inserted }.joined(separator: " "))
             } else if pending.isEmpty, !unmatched.isEmpty {
                 status = .message(Self.noMatchMessage(unmatched))
+            } else if pending.isEmpty, !decided.complete.isEmpty {
+                status = .message(Self.completeMessage(decided.complete))
             } else {
                 status = pending.isEmpty ? .message("No clear reading found. Try a smaller group of words or clearer spacing. Your ink is unchanged.") : .idle
             }
@@ -591,8 +593,9 @@ final class PageSuggestionModel {
     /// Suggest's decision for each read note: what to offer, or why nothing. `drawing` is the full page (for note
     /// visibility); `readable` is what was read (for source strokes). Used by Suggest and for the fills Cards made.
     private func decide(_ lines: [RecognizedLine], drawing: PKDrawing, strokeIDs: [String]?, readable: PKDrawing)
-        -> (pending: [PendingSuggestion], unreadable: [String], unmatched: [String]) {
+        -> (pending: [PendingSuggestion], unreadable: [String], unmatched: [String], complete: [String]) {
         var unmatched: [String] = []
+        var complete: [String] = []
         var unreadable: [String] = []
         // Which accepted notes still have their source on the page, decided once (not per line).
         let readableIDs = lines.contains { $0.strokeIndices != nil } ? readable.strokes.map(InkSelection.identity) : []
@@ -630,7 +633,8 @@ final class PageSuggestionModel {
                 }
                 if !evidence.contains(where: { $0 != $0.folding(options: .diacriticInsensitive, locale: nil) }) { evidence = [] }
             }
-            let repaired = (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
+            let pinyinIsRight = line.resolved.map(vocabulary.pinyinIsComplete) ?? false
+            let repaired = !pinyinIsRight && (known == nil || (pinyinWritten && known?.pinyinAlreadyWritten == false))
                 ? vocabulary.repairedProposal(forRecognizedText: line.text, latinEvidence: evidence,
                                               writtenPinyin: line.resolved?.pinyin.value,
                                               writtenEnglish: line.resolved.flatMap { $0.english.isUsable ? $0.english.value : nil }) : nil
@@ -649,6 +653,8 @@ final class PageSuggestionModel {
                     unreadable.append((line.resolved?.hanzi.value).map { "Nothing to suggest for \($0). \(doubt)" } ?? doubt)
                 }
                 let runs = StarterVocabulary.hanziRuns(in: line.text)
+                // Right Hanzi, right Pinyin and a meaning in the student's words: say so, not that no match was found.
+                if pinyinIsRight, line.resolved?.english.isUsable == true { complete += runs; return nil }
                 let known = vocabulary.entries.contains { runs.contains($0.hanzi) }
                 if !runs.isEmpty, !known, ReadingValidation.isWellFormed(line.text) { unmatched.append(line.text) }
                 return nil
@@ -693,7 +699,7 @@ final class PageSuggestionModel {
                                      fieldInk: Self.fieldInk(of: line, ids: readableIDs),
                                      readingNote: readingNote, inkEditSuppressed: suppressInk)
         }
-        return (pending, unreadable, unmatched)
+        return (pending, unreadable, unmatched, complete)
     }
 
     /// Offers suggestions for notes Cards filled in from the dictionary, exactly as Suggest would for them, beside any already
@@ -725,8 +731,15 @@ final class PageSuggestionModel {
     }
 
     nonisolated static func noMatchMessage(_ readings: [String]) -> String {
-        let quoted = readings.map { "“\($0.count > 12 ? String($0.prefix(12)) + "…" : $0)”" }.joined(separator: ", ")
-        return "No confident match for \(quoted). It isn't in the starter vocabulary, so no Pinyin or English was guessed. Your ink is unchanged."
+        "No confident match for \(quoted(readings)) in the dictionary, so no Pinyin or English was guessed. Your ink is unchanged."
+    }
+
+    nonisolated static func completeMessage(_ words: [String]) -> String {
+        "\(quoted(words)) already \(words.count == 1 ? "has" : "have") Hanzi, Pinyin and a meaning, so there is nothing to add."
+    }
+
+    private nonisolated static func quoted(_ texts: [String]) -> String {
+        texts.map { "“\($0.count > 12 ? String($0.prefix(12)) + "…" : $0)”" }.joined(separator: ", ")
     }
 
     // MARK: - Actions
