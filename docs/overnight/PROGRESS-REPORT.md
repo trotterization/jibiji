@@ -1,0 +1,45 @@
+# Overnight progress report (2026-12-27)
+
+Draft, updated through the night. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
+
+## Where it stands
+
+- All work is on branch `claude/sharp-newton-9n1lcu`, on top of main `923ba14`. Main and the teammates' branches are untouched.
+- **Not on GitHub.** Every push is refused (403): the Claude GitHub App has no access to this repository.
+- **Not built in Xcode.** There is no Mac here. The logic tests pass on Linux and the changed screens pass a type check against
+  stand-in declarations. That does not show that the app builds, looks right, or works on an iPad.
+
+## What is different in the app
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Suggest | "Repaired" notes that were already right; refused děi, zhèi and nǎr | Says the note is complete; reads them |
+| Cards | Nearly all said Needs review; English lost its punctuation | Flagged only when something was filled in, changed, unclear or unknown |
+| Approved cards | One stroke anywhere on the page un-approved all of them | Only a change to the card's own note does |
+| Pages | Could not be deleted | Delete, and put back from Recently Deleted (new) |
+| Damaged files | A damaged page list locked the notebook | Rebuild or start over; the damaged file is always kept |
+| Saving | A failed save was easy to miss and waited for the next stroke | Said once, then tried again by itself |
+| Study | Flip and next | Previous, Again / Got It, missed cards again, shuffle, English first (new) |
+| Export | Failed silently, named `page-1-quizlet` | Says so, named after the page, no repeated rows |
+| Opening | Always the first page | The page that was open |
+
+Also on the branch: the open fix PRs #33, #34, #37, #40, #42, #45, #46 and #47, merged together so they could be tested as one.
+
+## New features, against the freeze
+
+CLAUDE.md freezes features. You asked for gaps and quality of life to be built, so these went in and the team should know:
+deleting and putting back pages, the study options, approving all ready cards at once, and opening on the last page.
+
+## To check in Xcode and on the iPad
+
+1. Build, then run both test targets. Expect to fix small compile errors in the screens, if any.
+2. Write `好 hǎo xiang`, ask for a suggestion, accept 像, make the card. This is still the first objective, and still not done.
+3. Pull a page past its end several times: it must not get longer.
+4. Delete a page, put it back, force-quit, reopen.
+5. Approve a card, write elsewhere on the page: it stays approved. Change its own ink: it asks again.
+
+## Decisions for you
+
+- Spoken tone changes (bú shì, yí ge) are marked as wrong tones, because the dictionary writes bù shì and yī ge. Accept both?
+- Deleted pages are kept forever. Should they be cleared after some time?
+- Open a draft pull request from this branch? None was opened.
