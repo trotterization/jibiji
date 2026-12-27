@@ -513,7 +513,10 @@ enum FieldResolver {
         let most = ranked[0].key.split(separator: " ").map(String.init)
         let dictionaryPick = ranked.firstIndex { group in
             let words = group.key.split(separator: " ").map(String.init)
-            return meaningKeys.contains(group.key) && words.count == most.count && !zip(words, most).contains { isForm($0, of: $1) }
+            return meaningKeys.contains(group.key) && words.count == most.count && !zip(words, most).contains {
+                // `empt` is no word, so `empty` is what was read there.
+                isForm($0, of: $1) && FieldValidation.isEnglishWord($1, vocabulary: vocabulary)
+            }
         }
         let best = ranked[dictionaryPick ?? 0]
         let sources = Array(Set(best.value.map(\.source))).sorted()

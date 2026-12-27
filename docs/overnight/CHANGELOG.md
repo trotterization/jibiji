@@ -135,3 +135,20 @@ A reviewer ran 3,600 correct notes (Hanzi, Pinyin and a dictionary meaning, read
 - 北京 Běijīng *Beijing*: the name again is its English. 说 shuō *he says* is no longer read as 说合.
 - Checked: the 3,600 correct notes now give 2 wrong cards, both flagged, and none missing. A second random sample of 3,000 gives 2
   wrong, flagged, and 1 missing. 7 more test cases; Linux tests 373 + 38 passed; screens type-check. No Simulator or iPad run.
+
+## Tried with misreadings (backlog V1 to V3, 15:30 UTC)
+
+The checks above read every note perfectly. This one gave each of 2,500 correct notes to three simulated readers that each made random
+mistakes: lost tone marks, swapped, dropped or doubled letters. "Before" is the branch at 9fd1de2.
+
+| Card | Before | Now |
+| --- | --- | --- |
+| Right | 2,271 | 2,440 |
+| Wrong, flagged | 163 | 51 |
+| Wrong, not flagged | 1 | 0 |
+| No card | 65 | 9 |
+
+- **A note with right Pinyin and no English gets the meaning of the reading written**: 妻子 qīzi is "wife", 故事 gùshi is "story". Before,
+  a reading that needed more tone marks could win. Of 1,561 such notes, 9 got a wrong suggestion before and none now.
+- Checked: 3 more test cases; Linux tests 373 + 38 passed. The mistakes are made up, so this shows the logic holds when readers
+  disagree, not how often real handwriting is misread.

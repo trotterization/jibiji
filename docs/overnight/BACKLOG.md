@@ -89,3 +89,11 @@ A second reviewer checked tonight's changes and walked through a class session a
 | U12 | P3 | English spelled like the Pinyin itself (北京 Běijīng Beijing) was left as a line of its own | done |
 | U13 | P2 | English two rows under the Hanzi, with the Pinyin between (茶 / chá / tea), was dropped (also on main) | done when the dictionary has that meaning; other wording stays a line of its own |
 | U14 | P3 | 说 shuō he says: "he" was taken as the start of 说合 | done |
+
+## Misreading check (15:20 UTC)
+
+| # | Pri | Item | State |
+| --- | --- | --- | --- |
+| V1 | P1 | Right Pinyin with no English got another reading's meaning: 故事 gùshi "old practice" (also on main) | done |
+| V2 | P2 | `old variant of` rows hid the real word of the same reading (饮 yǐn) (also on main) | done |
+| V3 | P3 | "empt" from two readers was kept over "empty" from the third (from the U1 fix) | done |

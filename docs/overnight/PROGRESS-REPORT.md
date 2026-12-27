@@ -1,6 +1,6 @@
 # Overnight progress report (2026-12-27)
 
-Covers the work up to about 6:45 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
+Covers the work up to about 7:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
 
 ## Where it stands
 
@@ -50,6 +50,7 @@ page from the Pages menu, and opening on the last page.
 - Four reviews: one for gaps, one for gaps and mistakes, two for mistakes only. The last three found 15 mistakes in tonight's own
   changes, and two in the merged fix PRs; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
 - 3,600 correct notes, read perfectly, went through the real code: 2 come out wrong, both flagged, against 249 on main.
+  With three simulated readers making random mistakes, 60 of 2,500 are wrong or missing, against 229 before; every wrong one is flagged.
   Handwriting recognition itself was not measured.
 - Code scanning: a strict local scan with a test rule passes now and failed before. The real rules can only run on GitHub.
 - The canvas (`PencilCanvasView.swift`) and its tests are type-checked against stand-in declarations. Its tests have not run since

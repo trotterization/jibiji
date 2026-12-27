@@ -102,6 +102,8 @@ struct ClassNotesTests {
         ("绿 | lv | green", "绿 · lǜ · green"), ("女 | nv / woman", "女 · nǚ · woman"), ("长 | chang | long", "长 · cháng · long"),
         ("喝 | he | to drink", "喝 · hē · to drink"), ("河 | he | long river", "河 · hé · long river"),
         ("学习 | xue2 xi2 | to study", "学习 · xuéxí · to study"), ("好 | hao3 | good", "好 · hǎo · good"),
+        // The meaning of the reading that was written, not of another one.
+        ("妻子 | qī zi", "妻子 · qīzi · wife"), ("故事 | gù shi", "故事 · gùshi · narrative; story; tale"), ("饮 | yǐn", "饮 · yǐn · to drink"),
         // Partly written words are still completed.
         ("好 | hǎo xiang", "好像 · hǎoxiàng · to seem like; to look like"), ("好 | hǎo | xiang", "好像 · hǎoxiàng · to seem like; to look like"),
         ("你 | nǐ | hao", "你好 · nǐhǎo · hello; hi"),

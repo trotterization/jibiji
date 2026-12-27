@@ -510,8 +510,9 @@ final class Lexicon: @unchecked Sendable {
     private func ranked(_ rows: [Row], written: [(raw: String, folded: String)]) -> [Row] {
         let marks = Self.writtenMarks(written.map(\.raw).joined(separator: " "))
         var seen = Set<String>()
-        var unique = rows.filter { seen.insert($0.hanzi + "|" + $0.numbered).inserted }
-        if unique.contains(where: { !$0.isReference }) { unique = unique.filter { !$0.isReference } }
+        // References first out, so `old variant of 飲` (yǐn) does not stand in for 饮 yǐn, to drink.
+        let real = rows.contains { !$0.isReference } ? rows.filter { !$0.isReference } : rows
+        let unique = real.filter { seen.insert($0.hanzi + "|" + $0.numbered).inserted }
         let good = unique.filter { marks.isEmpty || Self.isSubsequence(marks, of: $0.tones) }
         let pool = good.isEmpty ? unique : good
         let explained = Set(written.map(\.folded)).isEmpty ? 0 : written.map(\.folded).joined().count

@@ -194,6 +194,8 @@ struct StarterVocabulary: Sendable {
         var fallback: (index: Int, proposal: SuggestionProposal)?
         // And one spelled as written beats one a letter off: `长 chang` is cháng, not a slip for zhǎng.
         var slip: (index: Int, proposal: SuggestionProposal)?
+        // And a reading written in full beats one with a mark left out: `妻子 qīzi` is a wife, not qīzǐ, wife and children.
+        var unmarked: (index: Int, proposal: SuggestionProposal)?
         for (index, row) in rows.enumerated() {
             guard let proposal = match(in: [row.entry], text: text) else { continue }
             if case .wrongTones = proposal.pinyinState {
@@ -204,8 +206,13 @@ struct StarterVocabulary: Sendable {
                 if slip == nil { slip = (index, proposal) }
                 continue
             }
+            if case .missingTones = proposal.pinyinState {
+                if unmarked == nil { unmarked = (index, proposal) }
+                continue
+            }
             return withAlternatives(proposal, rows: rows, chosen: index)
         }
+        if let unmarked { return withAlternatives(unmarked.proposal, rows: rows, chosen: unmarked.index) }
         // Spelled exactly but with other tones (`jiàn nǎo` → 间脑 jiānnǎo) against a word one letter away whose tones are
         // exactly the ones written and that is far more common (电脑 diànnǎo): a reader's misread letter is likelier than
         // two mistakes by the student. Only for Pinyin written alone, with every syllable marked.
