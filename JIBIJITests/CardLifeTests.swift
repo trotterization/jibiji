@@ -334,6 +334,12 @@ final class CardLifeTests {
         #expect(study.index == 0 && study.missed.isEmpty && study.startsWithBack)
         #expect(Set(study.cards.map(\.id)) == Set(before.map(\.id)))
         #expect(study.cards != before)
+        for (back, question, answer) in [("hǔ tóu shé wěi strong start, weak finish", "strong start, weak finish", "字\nhǔ tóu shé wěi"),
+                                         ("a long time — years", "a long time — years", "字"), ("she is kind", "she is kind", "字")] {
+            var one = StudySession(cards: [card("字", back)])
+            one.setStartsWithBack(true)
+            #expect(one.question == question && one.answer == answer)
+        }
         var empty = StudySession(cards: [])
         empty.mark(known: true); empty.flip(); empty.previous()
         #expect(!empty.isFinished && empty.current == nil)

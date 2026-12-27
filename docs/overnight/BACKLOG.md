@@ -59,3 +59,14 @@ A second reviewer checked tonight's changes and walked through a class session a
 | R15 | P2 | "Couldn't be saved" appeared under the title "Page kept safe" | done |
 | R16 | P3 | A page couldn't be named from the page itself | done |
 | R17 | P3 | The damaged-cards message appeared twice | done |
+
+## Third review (11:33 UTC, mistakes only)
+
+| # | Pri | Item | State |
+| --- | --- | --- | --- |
+| T1 | P1 | Another word written in the same place overwrote an approved card (new tonight) | done |
+| T2 | P1 | A small note inside a big one took over its card (new tonight) | done |
+| T3 | P1 | A new word written twice made two cards (new tonight) | done |
+| T4 | P2 | Keep did not last for a card from an accepted note (new tonight) | done |
+| T5 | P2 | Accepting, or redoing a Replace, while cards are read | done |
+| T6 | P3 | English First showed the Pinyin of idiom cards | done |

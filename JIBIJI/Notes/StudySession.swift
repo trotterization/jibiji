@@ -33,12 +33,23 @@ struct StudySession: Equatable {
         return [current.front, Self.split(current.back).pinyin].compactMap { $0 }.joined(separator: "\n")
     }
 
-    /// `hǎo — good` is Pinyin and a meaning. Showing the Pinyin with the meaning would give the answer away.
+    /// `hǎo — good` is Pinyin and a meaning; an idiom's `hǔ tóu shé wěi a strong start` is too, without the dash. Showing the
+    /// Pinyin with the meaning would give the answer away.
     private static func split(_ back: String) -> (pinyin: String?, meaning: String) {
-        guard let dash = back.range(of: " — ") else { return (nil, back) }
-        let pinyin = back[..<dash.lowerBound].trimmingCharacters(in: .whitespaces)
-        let meaning = back[dash.upperBound...].trimmingCharacters(in: .whitespaces)
-        return pinyin.isEmpty || meaning.isEmpty ? (nil, back) : (pinyin, meaning)
+        func kind(_ word: Substring) -> FieldValidation.WordKind { FieldValidation.kind(of: String(word), erhua: true) }
+        if let dash = back.range(of: " — ") {
+            let before = back[..<dash.lowerBound].split(separator: " ")
+            let meaning = back[dash.upperBound...].trimmingCharacters(in: .whitespaces)
+            // A dash of the student's own (`a long time — years`) has no Pinyin with tones before it.
+            guard !meaning.isEmpty, before.contains(where: { kind($0) == .pinyinToned }),
+                  before.allSatisfy({ kind($0) != .english }) else { return (nil, back) }
+            return (before.joined(separator: " "), meaning)
+        }
+        let words = back.split(separator: " ")
+        // Only words with a tone mark: without one, `he` or `she` may be English.
+        let pinyin = words.prefix { kind($0) == .pinyinToned }
+        guard !pinyin.isEmpty, pinyin.count < words.count else { return (nil, back) }
+        return (pinyin.joined(separator: " "), words[pinyin.count...].joined(separator: " "))
     }
 
     mutating func flip() { if current != nil { isFlipped.toggle() } }

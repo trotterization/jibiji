@@ -128,8 +128,10 @@ final class NotePageModel {
     /// readings of other notes stay good; anything else, a replacement included (`byStudent` false), drops them.
     func drawingDidChange(_ newDrawing: PKDrawing, byStudent: Bool = true) {
         guard isEditable, !isClosed else { return }
-        let added = byStudent && (suggestions.isWaitingOnInk || flashcards.status == .reading)
+        var added = byStudent && (suggestions.isWaitingOnInk || flashcards.status == .reading)
             ? InkSelection.additions(from: drawing, to: newDrawing) : nil
+        // Redo of a Replace also adds strokes at the end, but they change what is left to read.
+        if let count = added?.count, count > 0, suggestions.madeAny(of: newDrawing.strokes.suffix(count)) { added = nil }
         drawing = newDrawing
         if let added { suggestions.inkAdded(added) } else { suggestions.sourceDidChange() }
         flashcards.inkChanged(newDrawing, added: added)

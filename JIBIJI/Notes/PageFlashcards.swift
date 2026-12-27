@@ -82,6 +82,8 @@ final class PageFlashcards {
     @ObservationIgnored private var generation = 0
     /// Strokes written while the page is being read.
     @ObservationIgnored private var addedDuringRead: [CGRect] = []
+    /// The page's accepted notes, if they changed while the page is being read.
+    @ObservationIgnored private var notesDuringRead: [AcceptedAnnotation]?
     @ObservationIgnored private var canSave = true
     /// The last save failed: what is shown is not on disk yet.
     @ObservationIgnored private(set) var saveFailed = false
@@ -227,12 +229,7 @@ final class PageFlashcards {
     @discardableResult
     func refresh(from drawing: PKDrawing, annotations: [AcceptedAnnotation] = []) -> Task<Void, Never> {
         inkChanged(drawing)
-        // Hidden notes (their ink is erased) are ignored.
-        // So are notes completed in place whose handwriting has changed since.
-        let present = annotations.contains { $0.replacement?.isInline == true } ? Set(drawing.strokes.map(InkSelection.identity)) : []
-        let corrections = annotations.filter {
-            $0.replacement?.isInline == true ? PageSuggestionModel.isCurrent($0, strokeIDs: present) : PageSuggestionModel.isVisible($0, in: drawing)
-        }
+        let corrections = Self.standing(annotations, in: drawing)
         // Cards read the student's own strokes, exactly as Suggest does: generated replacement ink is confirmed text.
         let readable = PageSuggestionModel.readableInk(drawing, excluding: annotations)
         let digest = currentDigest!
@@ -241,6 +238,7 @@ final class PageFlashcards {
         let early = corrections.isEmpty ? 0 : merge(lines: [], digest: digest, corrections: corrections, drawing: readable)
         status = .reading
         addedDuringRead = []
+        notesDuringRead = nil
         let reader = reader
         let newTask = Task { [weak self] in
             let result: Result<[RecognizedLine], Error>
@@ -251,6 +249,8 @@ final class PageFlashcards {
                 let nearby = self.addedDuringRead
                 let lines = nearby.isEmpty ? read : read.filter { !InkSelection.touches($0.bounds, nearby) }
                 let changed = lines.count < read.count
+                // A note accepted or undone during the read counts as it is now.
+                let corrections = self.notesDuringRead.map { Self.standing($0, in: drawing) } ?? corrections
                 let added = early + self.merge(lines: lines, digest: self.currentDigest ?? digest, corrections: corrections, drawing: readable)
                 let filled = lines.filter { line in self.filledBounds.contains(line.bounds) }
                 if !filled.isEmpty { self.onFilled?(filled) }
@@ -417,7 +417,9 @@ final class PageFlashcards {
             drafts.append((line, draft, key, card))
         }
         let matched = Set(drafts.compactMap(\.card))
-        for (line, draft, key, card) in drafts {
+        for (line, draft, key, found) in drafts {
+            // Also a card this read has just made: a new word written twice on the page is one card.
+            let card = found ?? cards.firstIndex { $0.dedupeKey == key && usedCards.contains($0.id) }
             if draft.filled, card.map({ cards[$0].status != .discarded }) ?? true { filledBounds.append(line.bounds) }
             if let i = card {
                 // The word is on the page twice, or an accepted note already speaks for its card.
@@ -427,10 +429,12 @@ final class PageFlashcards {
                 continue
             }
             // The note at this place made a card before, and now reads differently: it was finished or corrected. That card
-            // follows it, rather than a second card appearing for the same note.
+            // follows it, rather than a second card appearing for the same note. Never for another word written there: what the
+            // student approved or typed stays, out of date, and the new word gets its own card.
             if let i = cards.indices.first(where: { i in
                 !matched.contains(i) && !usedCards.contains(cards[i].id) && cards[i].correction == nil
                     && cards[i].status != .discarded && Self.samePlace(cards[i].sourceBounds, line.bounds)
+                    && (cards[i].front == draft.front || (cards[i].status == .draft && !cards[i].edited))
             }) {
                 usedCards.insert(cards[i].id)
                 let sameInk = digest == currentDigest && cards[i].sourceDigest != nil && isCurrent(cards[i])
@@ -485,15 +489,22 @@ final class PageFlashcards {
         }
     }
 
+    /// The accepted notes that speak for ink on the page: not those whose ink is erased, nor those completed in place whose
+    /// handwriting has changed since.
+    private static func standing(_ annotations: [AcceptedAnnotation], in drawing: PKDrawing) -> [AcceptedAnnotation] {
+        let present = annotations.contains { $0.replacement?.isInline == true } ? Set(drawing.strokes.map(InkSelection.identity)) : []
+        return annotations.filter {
+            $0.replacement?.isInline == true ? PageSuggestionModel.isCurrent($0, strokeIDs: present) : PageSuggestionModel.isVisible($0, in: drawing)
+        }
+    }
+
     /// Accepted notes changed (accepted, replaced, undone): the cards already made follow them at once, without reading the page
     /// again. A card filled from the dictionary becomes the accepted note's card, and its review flag clears. Nothing happens
     /// on a page with no cards yet: cards are only made when asked for.
     func notesChanged(_ annotations: [AcceptedAnnotation], drawing: PKDrawing) {
+        if status == .reading { notesDuringRead = annotations }
         guard !cards.isEmpty, let digest = currentDigest else { return }
-        let present = Set(drawing.strokes.map(InkSelection.identity))
-        let corrections = annotations.filter {
-            $0.replacement?.isInline == true ? PageSuggestionModel.isCurrent($0, strokeIDs: present) : PageSuggestionModel.isVisible($0, in: drawing)
-        }
+        let corrections = Self.standing(annotations, in: drawing)
         // The last note was removed: its card must not go on looking approved.
         guard !corrections.isEmpty else { invalidateRemovedCorrections(activeIDs: []); return }
         merge(lines: [], digest: digest, corrections: corrections, drawing: PageSuggestionModel.readableInk(drawing, excluding: annotations))
@@ -614,6 +625,8 @@ final class PageFlashcards {
     func keep(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }), let digest = currentDigest, !isCurrent(cards[i]) else { return }
         cards[i].status = .draft
+        // It stands on its own now, whatever became of the accepted note it was made from.
+        cards[i].correction = nil
         cards[i].inkDigest = digest
         cards[i].sourceDigest = cards[i].sourceBounds.isEmpty ? nil : regionDigest(cards[i].sourceBounds) ?? Self.noInk
         save()

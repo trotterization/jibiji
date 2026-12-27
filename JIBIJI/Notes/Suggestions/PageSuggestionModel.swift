@@ -522,6 +522,15 @@ final class PageSuggestionModel {
         if status == .checking { addedDuringRequest += added } else { status = .idle }
     }
 
+    /// Whether any of these strokes was written by an accepted replacement.
+    func madeAny(of strokes: some Sequence<PKStroke>) -> Bool {
+        let made = annotations.compactMap { $0.replacement?.replacementStrokeIDs }
+        return !made.isEmpty && strokes.contains { stroke in
+            let id = InkSelection.identity(stroke)
+            return made.contains { $0.contains(id) }
+        }
+    }
+
     /// Whether something here depends on the ink staying as it is.
     var isWaitingOnInk: Bool { !pending.isEmpty || status == .checking }
 

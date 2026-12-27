@@ -1,6 +1,6 @@
 # Overnight progress report (2026-12-27)
 
-Draft, updated through the night. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
+Covers the work up to about 3:45 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
 
 ## Where it stands
 
@@ -42,6 +42,19 @@ page from the Pages menu, and opening on the last page.
 5. Ask for a suggestion and keep writing elsewhere: the suggestion must still arrive, and writing must stay smooth.
 6. Approve a card, force-quit, reopen: it is still approved. This depends on PencilKit keeping strokes exactly as they were.
 7. Approve a card, write elsewhere on the page: it stays approved. Change its own ink: it asks again.
+
+## How it was checked
+
+- 366 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
+- Three reviews: one for gaps, one for gaps and mistakes, one for mistakes only. The last two found ten mistakes in tonight's own
+  changes; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
+- Code scanning: a strict local scan with a test rule passes now and failed before. The real rules can only run on GitHub.
+- Never compiled anywhere: the canvas (`PencilCanvasView.swift`) and its tests, since the change made to them tonight.
+
+## Still open
+
+- Needs Xcode: loading Home previews off the main thread, keyboard shortcuts, larger text sizes, Reduce Motion and contrast.
+- Main's code scanning keeps failing until this branch, or its rewording of four lines, is merged.
 
 ## Decisions for you
 

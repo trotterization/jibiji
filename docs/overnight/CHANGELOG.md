@@ -34,7 +34,7 @@ Branch `claude/sharp-newton-9n1lcu`, from main `923ba14`. Newest last. "Linux te
 - **A damaged page list no longer locks the notebook.** Rebuild Page List finds every page again and keeps what it can of the order.
 - **Damaged names, cards or accepted suggestions say so and can be started over.** The damaged file is always kept beside the new one
   (`….unreadable-….json`). A file written by a newer version of the app is never replaced.
-- **A failed save is said once and tried again by itself**, after 5 seconds and then less often, up to once a minute.
+- **A failed save of the ink is said once and tried again by itself**, after 5 seconds and then less often, up to once a minute.
 - **The page stops growing when you pull past its end.** Side effect of open PR #47, on this branch only, not on main.
 - **If New Page fails you stay where you are**, instead of the previous page being filed and opened.
 - **The app remembers the page that was open** (shown as Continue on Home).
@@ -83,10 +83,24 @@ Several of these fix mistakes in tonight's own changes above.
 - A tone mark or dot on the next line no longer makes the card above out of date.
 - **Out-of-date cards have a Keep button**, also when their note was erased. An unchecked card takes the corrected reading.
 - **Study**: English First shows only the meaning; Hanzi and Pinyin are the answer. Start Over always goes back to the whole deck.
-- Cards and accepted notes that couldn't be saved are tried again by themselves. Notes accepted while their file was damaged are
+- Cards and accepted notes that couldn't be saved are tried again by themselves, about every 10 seconds. Notes accepted while their file was damaged are
   saved when you start over. Files from a newer version, or that just can't be opened now, are never offered for starting over.
 - Edit Card can't be swiped away with unsaved typing. A failed save is titled "Page not saved yet".
 - **New: Rename Page in the Pages menu**, while you write.
 - Recently Deleted shows when each page was deleted.
 - UI test: the Paddle v6 comparison is skipped when its model files aren't installed, as they aren't in CI. It still runs where they are.
 - Checked: 14 more tests; Linux tests 355 + 38 passed; screens type-check. No Simulator or iPad run.
+
+## Third review: mistakes only (backlog T1 to T6)
+
+The first three were mistakes in the section above, found by running probes that are now tests.
+
+- **An approved or edited card is never overwritten by another word.** Erasing 你好 and writing 谢谢 in its place turned the approved
+  你好 card into 谢谢. Now 你好 stays, out of date, and 谢谢 gets its own card. The same goes for a small note inside a bigger one.
+- A new word written twice on a page makes one card, not two.
+- A kept card stays kept when the accepted note it came from is gone.
+- Accepting a suggestion while cards are being read keeps your wording and no longer adds a second card.
+- Redoing a Replace while the page is read cancels the read, so no suggestion can stand on half a note.
+- English First also hides the Pinyin of idiom cards, which have no dash.
+- Checked: 11 more tests; Linux tests 366 + 38 passed; screens type-check. The reviewer read the changes against Apple's API from
+  memory and found nothing it expects Xcode to refuse. No Simulator or iPad run.
