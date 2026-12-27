@@ -61,6 +61,29 @@ enum TestSheet {
         .init(number: 34, page: 3, write: "北京 Běi jīng Beijing", layout: "capital B", hanzi: "北京", pinyin: "běijīng"),
         .init(number: 35, page: 3, write: "时间 shí jiān time", hanzi: "时间", pinyin: "shíjiān"),
         .init(number: 36, page: 3, write: "吃饭 chī fàn to eat", hanzi: "吃饭", pinyin: "chīfàn"),
+        // Page 4: notes as written in class. Only the words are scored here; the card kinds and links are read by hand.
+        .init(number: 37, page: 4, write: "虎头蛇尾 hǔ tóu shé wěi, usage sentence below", hanzi: "虎头蛇尾", pinyin: "hǔtóushéwěi"),
+        .init(number: 40, page: 4, write: "预习 yù xí to prepare a lesson", layout: "underline 预, arrow to 预 = 先", hanzi: "预习", pinyin: "yùxí"),
+        .init(number: 41, page: 4, write: "习惯 xí guàn habit", layout: "linked from the circled 习 of 学习", hanzi: "习惯", pinyin: "xíguàn", meaning: "habit"),
+        .init(number: 42, page: 4, write: "休 人 + 木", layout: "component note", hanzi: "休", pinyin: "xiū"),
+        // Page 5: the cases most likely to break, from bugs already seen and ones to expect.
+        .init(number: 44, page: 5, write: "很 hen very", layout: "no mark; hen is also English", hanzi: "很", pinyin: "hěn", meaning: "very"),
+        .init(number: 45, page: 5, write: "慢慢 man man slowly", layout: "no marks; man is also English", hanzi: "慢慢", pinyin: "mànmàn", meaning: "slowly"),
+        .init(number: 46, page: 5, write: "hu tou she wei", layout: "Pinyin only, no marks", hanzi: "虎头蛇尾", pinyin: "hǔtóushéwěi"),
+        .init(number: 47, page: 5, write: "好像 hao xiang to seem like", layout: "no marks; ang joined", hanzi: "好像", pinyin: "hǎoxiàng", meaning: "seem"),
+        .init(number: 48, page: 5, write: "不是 bú shì", layout: "bú as it is said, not bù", hanzi: "不是", pinyin: "bùshì"),
+        .init(number: 49, page: 5, write: "一个 yí ge", layout: "yí as it is said, not yī", hanzi: "一个", pinyin: "yīge"),
+        .init(number: 50, page: 5, write: "绿 lv green", layout: "v for ü, no mark", hanzi: "绿", pinyin: "lǜ", meaning: "green"),
+        .init(number: 51, page: 5, write: "平安 píng'ān safe", layout: "with the apostrophe", hanzi: "平安", pinyin: "píngān", meaning: "safe"),
+        .init(number: 52, page: 5, write: "负责 fùzé responsible for?", layout: "with the question mark", hanzi: "负责", pinyin: "fùzé", meaning: "responsible"),
+        .init(number: 53, page: 5, write: "一点儿 yì diǎnr a little", layout: "the r joined to dian", hanzi: "一点儿", pinyin: "yīdiǎnr"),
+        .init(number: 54, page: 5, write: "银行 yín háng bank", hanzi: "银行", pinyin: "yínháng", meaning: "bank"),
+        .init(number: 55, page: 5, write: "长大 zhǎng dà to grow up", layout: "长 read zhǎng here, not cháng", hanzi: "长大", pinyin: "zhǎngdà", meaning: "grow up"),
+        .init(number: 56, page: 5, write: "草莓 cǎo méi strawberry", layout: "write 苹果 first, cross it out, then this beside it", hanzi: "草莓", pinyin: "cǎoméi", meaning: "strawberry"),
+        .init(number: 57, page: 5, write: "认识 rèn shi to know; to recognize", layout: "let the meaning wrap onto a second line", hanzi: "认识", pinyin: "rènshi", meaning: "know"),
+        .init(number: 58, page: 5, write: "上 shàng up", layout: "almost no space above 59", hanzi: "上", pinyin: "shàng", meaning: "up"),
+        .init(number: 59, page: 5, write: "下 xià down", layout: "right under 58", hanzi: "下", pinyin: "xià", meaning: "down"),
+        .init(number: 60, page: 5, write: "注意 zhù yì pay attention", layout: "small, in the left margin", hanzi: "注意", pinyin: "zhùyì", meaning: "attention"),
     ]
 
     static func plain(_ text: String) -> String {
@@ -115,22 +138,30 @@ struct WrittenTestSheetTests {
             suggestions += outcome.suggestions.map { (pageID, $0) }
         }
         var lines = ["# Test sheet score", "", "Written by the local tests. Private: stays beside the repository.", "",
-                     "| # | Word | Found | Pinyin | Where |", "| --- | --- | --- | --- | --- |"]
-        var found = 0, right = 0
+                     "| # | Word | Found | Pinyin | Meaning | Where |", "| --- | --- | --- | --- | --- | --- |"]
+        var found = 0, right = 0, meant = 0
         for note in TestSheet.notes {
             let card = cards.first { $0.front == note.hanzi }
             let suggested = suggestions.first { $0.text.contains("→ \(note.hanzi) · ") }
             let pinyin = card.map { TestSheet.plain($0.back).hasPrefix(TestSheet.plain(note.pinyin)) }
                 ?? suggested.map { TestSheet.plain($0.text).contains("·\(TestSheet.plain(note.pinyin))·") }
+            // A misread meaning (`to seen like`) is as wrong as a misread tone.
+            let meaning = note.meaning.flatMap { word in (card?.back ?? suggested?.text).map { $0.lowercased().contains(word) } }
             if card != nil || suggested != nil { found += 1 }
             if pinyin == true { right += 1 }
+            if meaning == true { meant += 1 }
             if let card, pinyin == false {
                 Issue.record("\(note.number) \(note.hanzi): card says “\(card.back)”, the word is \(note.pinyin)")
             }
-            let where_ = card.map { "card on \($0.page)" } ?? suggested.map { "suggestion on \($0.page)" } ?? "-"
-            lines.append("| \(note.number) | \(note.hanzi) | \(card != nil || suggested != nil ? "yes" : "**no**") | \(pinyin.map { $0 ? "right" : "**wrong**" } ?? "-") | \(where_) |")
+            let where_ = card.map { "card on \($0.page): \($0.back)" } ?? suggested.map { "suggestion on \($0.page)" } ?? "-"
+            lines.append("| \(note.number) | \(note.hanzi) | \(card != nil || suggested != nil ? "yes" : "**no**") | \(pinyin.map { $0 ? "right" : "**wrong**" } ?? "-") | \(meaning.map { $0 ? "right" : "**wrong**" } ?? "-") | \(where_) |")
         }
-        lines.insert("**\(found) of \(TestSheet.notes.count) words found, \(right) with the right Pinyin.**", at: 4)
+        // Cards for no sheet word: a note split in pieces (`hu tou` | `She` | `wei`), a crossed-out word, or a scribble.
+        let words = Set(TestSheet.notes.map(\.hanzi))
+        let extra = cards.filter { !words.contains($0.front) }
+        lines += ["", "## Cards for no sheet word (\(extra.count))", ""] + (extra.isEmpty ? ["None."] : extra.map { "- \($0.page): \($0.front) — \($0.back)" })
+        let withMeaning = TestSheet.notes.filter { $0.meaning != nil }.count
+        lines.insert("**\(found) of \(TestSheet.notes.count) words found, \(right) with the right Pinyin, \(meant) of \(withMeaning) with the right meaning, \(extra.count) extra cards.**", at: 4)
         let text = lines.joined(separator: "\n") + "\n"
         try? text.write(to: IPadEvidence.folder.appending(path: "sheet-report.md"), atomically: true, encoding: .utf8)
         print(text)
