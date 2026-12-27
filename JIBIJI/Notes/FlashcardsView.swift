@@ -79,10 +79,11 @@ struct FlashcardsView: View {
                         section("Out of date", count: staleCards.count) {
                             ForEach(staleCards) { card in
                                 cardTile(card) {
+                                    Button("Keep") { deck.keep(card.id) }
                                     Button("Discard", role: .destructive) { deck.discard(card.id) }
                                 }
                             }
-                            Text("Their writing on the page changed after these were made. They aren't studied or exported. Generate again to refresh matching cards.")
+                            Text("Their writing on the page changed after these were made. They aren't studied or exported. Generate again to bring them up to date, or keep one as it is and approve it again.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
@@ -149,8 +150,10 @@ struct FlashcardsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Start This Page's Cards Over") { deck.startOver() }
-                .accessibilityHint("The unreadable file is kept.")
+            if deck.canStartOver {
+                Button("Start This Page's Cards Over") { deck.startOver() }
+                    .accessibilityHint("The unreadable file is kept.")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
@@ -345,6 +348,8 @@ private struct EditCardView: View {
                         .disabled(front.isBlank || back.isBlank)
                 }
             }
+            // A stray swipe must not throw away typing; Cancel still does.
+            .interactiveDismissDisabled(front != card.front || back != card.back)
         }
     }
 }

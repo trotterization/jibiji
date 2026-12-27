@@ -121,6 +121,43 @@ final class NotebookSafetyTests {
         #expect(try Data(contentsOf: store.fileURL(forPage: "page-2")) == other)
     }
 
+    /// The app stopped at each point of a delete or a restore: the page is in the notebook or in Recently Deleted.
+    @Test func aPageIsNeverLostHalfway() throws {
+        let trash = directory.appending(path: "Trash/page-2")
+        let ink = store.fileURL(forPage: "page-2")
+        _ = threePages()
+        let original = try Data(contentsOf: ink)
+        openNotebook().deletePage("page-2")
+        let note = try Data(contentsOf: trash.appending(path: "trash.json"))
+
+        // Listed as deleted, but its files not moved yet (delete), or moved back already (restore).
+        try FileManager.default.moveItem(at: trash.appending(path: "page-2.drawing"), to: ink)
+        var notebook = openNotebook()
+        #expect(notebook.pageIDs == ["page-1", "page-3"] && notebook.deletedPages.map(\.pageID) == ["page-2"])
+        notebook.restorePage("page-2")
+        #expect(notebook.pageIDs == ["page-1", "page-2", "page-3"])
+        #expect(!FileManager.default.fileExists(atPath: trash.path))
+
+        // Only the trash note written: the page was not deleted.
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        try note.write(to: trash.appending(path: "trash.json"))
+        notebook = openNotebook()
+        #expect(notebook.pageIDs == ["page-1", "page-2", "page-3"] && notebook.deletedPages.isEmpty)
+        notebook.deletePage("page-2")
+        #expect(notebook.deletedPages.map(\.pageID) == ["page-2"])
+        notebook.restorePage("page-2")
+        #expect(try Data(contentsOf: ink) == original)
+    }
+
+    @Test func aDeleteThatCannotSaveTheListChangesNothing() throws {
+        let notebook = threePages()
+        try FileManager.default.removeItem(at: store.pageIndexURL)
+        try FileManager.default.createDirectory(at: store.pageIndexURL.appending(path: "x"), withIntermediateDirectories: true)
+        notebook.deletePage("page-2")
+        #expect(notebook.alert != nil && notebook.pageIDs.count == 3 && notebook.deletedPages.isEmpty)
+        #expect(files().contains("page-2.drawing"))
+    }
+
     // MARK: - Files that can't be read
 
     @Test func aDamagedPageListIsRebuiltOnRequestAndKept() throws {
@@ -191,6 +228,47 @@ final class NotebookSafetyTests {
         #expect(page.flashcards.loadError == nil && page.suggestions.storageProblem == nil)
         #expect(files().filter { $0.hasPrefix("page-1.") && $0.contains("unreadable") }.count == 2)
         page.flashcards.merge(lines: [RecognizedLine(text: "你好 nǐ hǎo hello", bounds: .zero)], digest: try #require(page.flashcards.currentDigest))
+        #expect(PageFlashcards(pageID: "page-1", store: store).cards.count == 1)
+    }
+
+    @Test func cardsAndNotesFromANewerVersionAreNeverReplaced() throws {
+        let newer = Data(#"{"version":2,"pageID":"page-1","cards":{}}"#.utf8)
+        let urls = [PageFlashcards.fileURL(pageID: "page-1", store: store), SuggestionStore(directory: directory).fileURL(pageID: "page-1")]
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for url in urls { try newer.write(to: url) }
+        let page = NotePageModel(pageID: "page-1", store: store)
+        #expect(page.flashcards.loadError?.contains("newer version") == true && !page.flashcards.canStartOver)
+        #expect(page.suggestions.storageProblem?.contains("newer version") == true && !page.suggestions.needsFreshStart)
+        page.flashcards.startOver()
+        page.suggestions.startOver()
+        for url in urls { #expect(try Data(contentsOf: url) == newer) }
+    }
+
+    @Test func notesAcceptedWhileTheirFileWasDamagedAreSavedOnStartingOver() async throws {
+        struct Reader: InkLineReader {
+            func lines(in drawing: PKDrawing) async throws -> [RecognizedLine] { [RecognizedLine(text: "负责", bounds: drawing.bounds)] }
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let notes = SuggestionStore(directory: directory)
+        try Data("not json".utf8).write(to: notes.fileURL(pageID: "page-1"))
+        let page = NotePageModel(pageID: "page-1", store: store, lineReader: Reader())
+        page.drawingDidChange(SyntheticInk.drawing(writing: "大人"))
+        page.suggestions.request(for: page.drawing)
+        await page.suggestions.task?.value
+        page.suggestions.accept(try #require(page.suggestions.pending.first).id)
+        page.suggestions.startOver()
+        #expect(try notes.load(pageID: "page-1").count == 1)
+    }
+
+    @Test func cardsThatCouldNotBeSavedAreSavedLater() async throws {
+        let page = NotePageModel(pageID: "page-1", store: store, autosaveDelay: .seconds(60), retryDelay: .milliseconds(20))
+        page.flashcards.inkChanged(SyntheticInk.drawing(writing: "大人"))
+        try Data().write(to: directory)   // a file where the notes folder belongs
+        page.flashcards.merge(lines: [RecognizedLine(text: "你好 nǐ hǎo hello", bounds: .zero)], digest: try #require(page.flashcards.currentDigest))
+        #expect(page.flashcards.saveFailed && page.hasPendingChanges)
+        try FileManager.default.removeItem(at: directory)
+        for _ in 0..<200 where page.flashcards.saveFailed { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!page.hasPendingChanges)
         #expect(PageFlashcards(pageID: "page-1", store: store).cards.count == 1)
     }
 

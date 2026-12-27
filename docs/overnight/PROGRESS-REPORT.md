@@ -19,16 +19,19 @@ Draft, updated through the night. Details of each change: [CHANGELOG.md](CHANGEL
 | Pages | Could not be deleted | Delete, and put back from Recently Deleted (new) |
 | Damaged files | A damaged page list locked the notebook | Rebuild or start over; the damaged file is always kept |
 | Saving | A failed save was easy to miss and waited for the next stroke | Said once, then tried again by itself |
+| Writing on | One more stroke cancelled Suggest and Generate | They finish; only the note you wrote on is dropped |
 | Study | Flip and next | Previous, Again / Got It, missed cards again, shuffle, English first (new) |
 | Export | Failed silently, named `page-1-quizlet` | Says so, named after the page, no repeated rows |
 | Opening | Always the first page | The page that was open |
+| Naming | Only from Home | Also from the Pages menu while writing |
 
 Also on the branch: the open fix PRs #33, #34, #37, #40, #42, #45, #46 and #47, merged together so they could be tested as one.
 
 ## New features, against the freeze
 
 CLAUDE.md freezes features. You asked for gaps and quality of life to be built, so these went in and the team should know:
-deleting and putting back pages, the study options, approving all ready cards at once, and opening on the last page.
+deleting and putting back pages, the study options, approving all ready cards at once, keeping an out-of-date card, renaming a
+page from the Pages menu, and opening on the last page.
 
 ## To check in Xcode and on the iPad
 
@@ -36,7 +39,9 @@ deleting and putting back pages, the study options, approving all ready cards at
 2. Write `好 hǎo xiang`, ask for a suggestion, accept 像, make the card. This is still the first objective, and still not done.
 3. Pull a page past its end several times: it must not get longer.
 4. Delete a page, put it back, force-quit, reopen.
-5. Approve a card, write elsewhere on the page: it stays approved. Change its own ink: it asks again.
+5. Ask for a suggestion and keep writing elsewhere: the suggestion must still arrive, and writing must stay smooth.
+6. Approve a card, force-quit, reopen: it is still approved. This depends on PencilKit keeping strokes exactly as they were.
+7. Approve a card, write elsewhere on the page: it stays approved. Change its own ink: it asks again.
 
 ## Decisions for you
 

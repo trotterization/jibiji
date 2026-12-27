@@ -8,6 +8,9 @@ struct NotePageView: View {
     @State private var canvas = CanvasController()
     @State private var showsRecognitionCheck = false
     @State private var showsCards = false
+    /// The page being renamed, so the name goes to it even if another page opens meanwhile.
+    @State private var renaming: String?
+    @State private var nameText = ""
     /// The bar's bottom edge in the window. The page scrolls under the bar, starting below it.
     @State private var barBottom: CGFloat = 0
 
@@ -19,7 +22,7 @@ struct NotePageView: View {
             .animation(Theme.Motion.list, value: canvas.isFocused)
             .safeAreaInset(edge: .top, spacing: 0) { bar }
             .tint(.primary)
-        .alert("Page kept safe", isPresented: showsNotice) {
+        .alert(statusIsProblem ? "Page not saved yet" : "Page kept safe", isPresented: showsNotice) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(currentPage?.notice ?? "")
@@ -28,6 +31,15 @@ struct NotePageView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(notebook.alert ?? "")
+        }
+        .alert("Rename Page", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Page name", text: $nameText)
+                .accessibilityIdentifier("pageNameField")
+            Button("Save") {
+                if let renaming { notebook.renamePage(renaming, to: nameText) }
+                renaming = nil
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
         }
         .sheet(isPresented: $showsCards, onDismiss: canvas.focus) {
             if let page = currentPage {
@@ -173,6 +185,11 @@ struct NotePageView: View {
                     notebook.createPage()
                 }
                 .accessibilityIdentifier("newPageButton")
+                Button("Rename Page…", systemImage: "pencil") {
+                    nameText = notebook.info(for: notebook.currentPageID).name ?? ""
+                    renaming = notebook.currentPageID
+                }
+                .accessibilityIdentifier("renamePageButton")
             } label: {
                 Label("Pages", systemImage: "square.on.square")
             }

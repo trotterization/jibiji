@@ -37,7 +37,7 @@ final class NotePageModel {
     @ObservationIgnored private var autosaveTask: Task<Void, Never>?
     @ObservationIgnored private var hasUnsavedChanges = false
     /// Ink not written to disk yet.
-    var hasPendingChanges: Bool { hasUnsavedChanges }
+    var hasPendingChanges: Bool { hasUnsavedChanges || flashcards.saveFailed || suggestions.saveFailed }
     /// How long to wait before saving is tried again after it failed; doubles up to a minute.
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var failures = 0
@@ -92,6 +92,12 @@ final class NotePageModel {
             guard let self else { return }
             self.suggestions.offer(lines, drawing: self.drawing)
         }
+        let tryAgain = { [weak self] in
+            guard let self, !self.isClosed else { return }
+            self.scheduleSave(after: self.hasUnsavedChanges ? self.autosaveDelay : self.retryDelay * 2)
+        }
+        flashcards.onSaveFailed = tryAgain
+        suggestions.onSaveFailed = tryAgain
         suggestions.onNotesChanged = { [weak self] in
             guard let self else { return }
             self.flashcards.notesChanged(self.suggestions.annotations, drawing: self.drawing)
@@ -118,12 +124,15 @@ final class NotePageModel {
         }
     }
 
-    /// Called by the canvas after every stroke, erase, undo, or redo.
-    func drawingDidChange(_ newDrawing: PKDrawing) {
+    /// Called by the canvas after every stroke, erase, undo, or redo. When the student just goes on writing, suggestions and
+    /// readings of other notes stay good; anything else, a replacement included (`byStudent` false), drops them.
+    func drawingDidChange(_ newDrawing: PKDrawing, byStudent: Bool = true) {
         guard isEditable, !isClosed else { return }
+        let added = byStudent && (suggestions.isWaitingOnInk || flashcards.status == .reading)
+            ? InkSelection.additions(from: drawing, to: newDrawing) : nil
         drawing = newDrawing
-        suggestions.sourceDidChange()
-        flashcards.inkChanged(newDrawing)
+        if let added { suggestions.inkAdded(added) } else { suggestions.sourceDidChange() }
+        flashcards.inkChanged(newDrawing, added: added)
         hasUnsavedChanges = true
         state = .unsaved
         scheduleAutosave()
@@ -165,7 +174,7 @@ final class NotePageModel {
         let removed = Set(indices)
         var updated = drawing.strokes.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
         updated.insert(contentsOf: replacement.strokes, at: min(indices[0], updated.count))
-        drawingDidChange(PKDrawing(strokes: updated))
+        drawingDidChange(PKDrawing(strokes: updated), byStudent: false)
         suggestions.keepUnchangedPending(remaining, excluding: sourceBounds.union(replacement.bounds))
         flashcards.notesChanged(suggestions.annotations, drawing: drawing)
         saveIfNeeded()
@@ -184,7 +193,7 @@ final class NotePageModel {
         let remaining = suggestions.pending.filter { $0.id != item.id }
         guard suggestions.acceptReplacement(item, text: text, bounds: bounds, recovery: recovery) else { return false }
         let gone = Set(removed)
-        drawingDidChange(PKDrawing(strokes: drawing.strokes.enumerated().filter { !gone.contains($0.offset) }.map(\.element) + plan.added))
+        drawingDidChange(PKDrawing(strokes: drawing.strokes.enumerated().filter { !gone.contains($0.offset) }.map(\.element) + plan.added), byStudent: false)
         suggestions.keepUnchangedPending(remaining, excluding: bounds)
         flashcards.notesChanged(suggestions.annotations, drawing: drawing)
         saveIfNeeded()
@@ -202,7 +211,7 @@ final class NotePageModel {
         for (stroke, index) in zip(original.strokes, recovery.originalIndices) {
             strokes.insert(stroke, at: min(index, strokes.count))
         }
-        drawingDidChange(PKDrawing(strokes: strokes))
+        drawingDidChange(PKDrawing(strokes: strokes), byStudent: false)
         saveIfNeeded()
         // Keep the receipt for native redo/recovery; the source IDs determine visibility.
         return true
@@ -215,7 +224,7 @@ final class NotePageModel {
             restoreOriginal(id)
             return
         }
-        drawingDidChange(PKDrawing(strokes: drawing.strokes.filter { !replacement.replacementStrokeIDs.contains(InkSelection.identity($0)) }))
+        drawingDidChange(PKDrawing(strokes: drawing.strokes.filter { !replacement.replacementStrokeIDs.contains(InkSelection.identity($0)) }), byStudent: false)
         saveIfNeeded()
     }
 
@@ -250,7 +259,7 @@ final class NotePageModel {
         guard suggestions.updateReplacement(noteID, anchor: bounds, recovery: recovery) else { return false }
         var strokes = drawing.strokes
         for (index, stroke) in zip(indices, canonical.strokes) { strokes[index] = stroke }
-        drawingDidChange(PKDrawing(strokes: strokes))
+        drawingDidChange(PKDrawing(strokes: strokes), byStudent: false)
         saveIfNeeded()
         return true
     }
@@ -271,7 +280,11 @@ final class NotePageModel {
     func saveIfNeeded() {
         autosaveTask?.cancel()
         autosaveTask = nil
-        guard hasUnsavedChanges, isEditable, !isClosed else { return }
+        guard !isClosed else { return }
+        // Each asks for another try (`onSaveFailed`) if it fails again.
+        flashcards.saveIfNeeded()
+        suggestions.saveIfNeeded()
+        guard hasUnsavedChanges, isEditable else { return }
 
         let clock = ContinuousClock()
         let start = clock.now

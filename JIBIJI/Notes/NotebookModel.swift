@@ -66,7 +66,7 @@ final class NotebookModel {
             canRebuildPageList = false
             if !ids.contains(currentPageID) { currentPageID = ids[0] }
             loadLibrary()
-            deletedPages = store.trashedPages()
+            deletedPages = store.trashedPages(listed: pageIDs)
         } catch {
             pageIDs = []
             if case NoteStoreError.unreadablePageIndex = error { canRebuildPageList = true } else { canRebuildPageList = false }
@@ -144,12 +144,7 @@ final class NotebookModel {
         if remaining.isEmpty { remaining = [store.nextPageID(after: pageIDs)] }
         let page = NoteStore.TrashedPage(pageID: pageID, title: name, position: position, info: library.pages[pageID], deletedAt: .now)
         do {
-            // The list first: if moving the files then fails, the old list is put back and nothing has changed.
-            try store.savePageIDs(remaining)
-            do { try store.trash(page) } catch {
-                try? store.savePageIDs(pageIDs)
-                throw error
-            }
+            try store.trash(page, leaving: remaining, from: pageIDs)
         } catch {
             alert = "Couldn't delete \(name): \(error.localizedDescription)"
             Logger.notes.error("Couldn't delete \(pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -160,7 +155,7 @@ final class NotebookModel {
         pageIDs = remaining
         if currentPageID == pageID { currentPageID = remaining[min(position, remaining.count - 1)] }
         if canSaveLibrary, library.pages[pageID] != nil { updateLibrary { $0.pages[pageID] = nil } }
-        deletedPages = store.trashedPages()
+        deletedPages = store.trashedPages(listed: pageIDs)
     }
 
     /// Puts a deleted page back in its place, with its name, color and folder.
@@ -170,14 +165,10 @@ final class NotebookModel {
         var restored = pageIDs
         restored.insert(pageID, at: min(max(page.position, 0), restored.count))
         do {
-            try store.untrash(pageID)
-            do { try store.savePageIDs(restored) } catch {
-                try? store.trash(page)
-                throw error
-            }
+            try store.untrash(pageID, listing: restored)
         } catch {
             alert = "Couldn't put back \(page.title): \(error.localizedDescription)"
-            deletedPages = store.trashedPages()
+            deletedPages = store.trashedPages(listed: pageIDs)
             return
         }
         pageIDs = restored
@@ -185,7 +176,7 @@ final class NotebookModel {
             if let folder = info.folder, !library.folders.contains(folder) { info.folder = nil }
             updateLibrary { $0.pages[pageID] = info.isEmpty ? nil : info }
         }
-        deletedPages = store.trashedPages()
+        deletedPages = store.trashedPages(listed: pageIDs)
     }
 
     // MARK: - Home

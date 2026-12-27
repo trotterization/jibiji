@@ -60,10 +60,12 @@ final class PageFlashcards {
     private(set) var status: Status = .idle
     /// Set when the saved file couldn't be read. The file is left untouched and nothing is saved over it.
     private(set) var loadError: String?
+    /// Whether the unreadable file is damaged, so starting over makes sense: not when a newer app wrote it or it can't be opened now.
+    private(set) var canStartOver = false
     /// The page as last seen. Hashed only when cards are looked at, never on the stroke callback.
     private var sourceDrawing: PKDrawing?
     @ObservationIgnored private var cachedDigest: String?
-    @ObservationIgnored private var cachedRegions: [CGRect: String?] = [:]
+    @ObservationIgnored private var cachedRegions: [[CGFloat]: String?] = [:]
     @ObservationIgnored private var cachedStrokeIDs: [Int: String] = [:]
     var currentDigest: String? {
         guard let sourceDrawing else { return nil }
@@ -78,8 +80,13 @@ final class PageFlashcards {
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let reader: any InkLineReader
     @ObservationIgnored private var generation = 0
+    /// Strokes written while the page is being read.
+    @ObservationIgnored private var addedDuringRead: [CGRect] = []
     @ObservationIgnored private var canSave = true
-    @ObservationIgnored private var saveFailed = false
+    /// The last save failed: what is shown is not on disk yet.
+    @ObservationIgnored private(set) var saveFailed = false
+    /// Called when a save fails. The page tries again, with its ink.
+    @ObservationIgnored var onSaveFailed: (() -> Void)?
     /// Exposed so tests can wait for a refresh.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     /// The app's cards take tones from the bundled dictionary; tests with injected readers keep the small starter list.
@@ -106,9 +113,11 @@ final class PageFlashcards {
     /// Whether the ink the card was made from is still as it was. Writing elsewhere on the page does not matter.
     func isCurrent(_ card: PageFlashcard) -> Bool {
         guard sourceDrawing != nil else { return false }
-        if let source = card.sourceDigest { return source == regionDigest(card.sourceBounds) }
+        if let source = card.sourceDigest { return source == regionDigest(card.sourceBounds) ?? Self.noInk }
         return card.inkDigest == currentDigest
     }
+    /// The source digest of a card the student kept after erasing its note. It is current until something is written there.
+    private static let noInk = "none"
     /// Drafts awaiting review, from the current ink.
     var currentDrafts: [PageFlashcard] { cards.filter { $0.status == .draft && isCurrent($0) } }
     /// Approved cards from the current ink.
@@ -124,8 +133,10 @@ final class PageFlashcards {
     /// there is no writing there to identify.
     private func regionDigest(_ bounds: CGRect) -> String? {
         guard let sourceDrawing, !bounds.isEmpty else { return nil }
-        if let cached = cachedRegions[bounds] { return cached }
-        let region = bounds.insetBy(dx: -8, dy: -8)
+        let key = [bounds.minX, bounds.minY, bounds.width, bounds.height]
+        if let cached = cachedRegions[key] { return cached }
+        // Room above and beside for a tone mark or a dot added later. None below: small marks there belong to the next line.
+        let region = CGRect(x: bounds.minX - 8, y: bounds.minY - 8, width: bounds.width + 16, height: bounds.height + 8)
         let strokes = sourceDrawing.strokes
         var ids: [String] = []
         for (index, stroke) in strokes.enumerated() where stroke.renderBounds.intersects(region) {
@@ -137,7 +148,7 @@ final class PageFlashcards {
         }
         let digest = ids.isEmpty ? nil
             : SHA256.hash(data: Data(ids.sorted().joined(separator: ",").utf8)).map { String(format: "%02x", $0) }.joined()
-        cachedRegions[bounds] = .some(digest)
+        cachedRegions[key] = .some(digest)
         return digest
     }
 
@@ -193,12 +204,17 @@ final class PageFlashcards {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Call when the ink changes: cancels any running read, so its result can't be applied.
-    func inkChanged(_ drawing: PKDrawing) {
+    /// Call when the ink changes. A running read is cancelled, so its result can't be applied, unless strokes were only
+    /// `added`: then it goes on, and what it says about ink near those strokes is dropped.
+    func inkChanged(_ drawing: PKDrawing, added: [CGRect]? = nil) {
         sourceDrawing = drawing
         cachedDigest = nil
         cachedRegions = [:]
         cachedStrokeIDs = [:]
+        if let added, status == .reading {
+            addedDuringRead += added
+            return
+        }
         generation += 1
         task?.cancel()
         task = nil
@@ -224,21 +240,23 @@ final class PageFlashcards {
         // Accepted notes already hold their Hanzi, Pinyin and English: their cards appear at once, before any reading.
         let early = corrections.isEmpty ? 0 : merge(lines: [], digest: digest, corrections: corrections, drawing: readable)
         status = .reading
+        addedDuringRead = []
         let reader = reader
         let newTask = Task { [weak self] in
             let result: Result<[RecognizedLine], Error>
             do { result = .success(try await reader.lines(in: readable)) } catch { result = .failure(error) }
             guard let self, !Task.isCancelled, self.generation == token else { return }
             switch result {
-            case .success(let lines):
-                let added = early + self.merge(lines: lines, digest: digest, corrections: corrections, drawing: readable)
+            case .success(let read):
+                let nearby = self.addedDuringRead
+                let lines = nearby.isEmpty ? read : read.filter { !InkSelection.touches($0.bounds, nearby) }
+                let changed = lines.count < read.count
+                let added = early + self.merge(lines: lines, digest: self.currentDigest ?? digest, corrections: corrections, drawing: readable)
                 let filled = lines.filter { line in self.filledBounds.contains(line.bounds) }
                 if !filled.isEmpty { self.onFilled?(filled) }
                 // Don't overwrite a save error from the merge.
-                if let loadError = self.loadError {
-                    self.status = .message(loadError)
-                } else if !self.saveFailed {
-                    self.status = lines.isEmpty && corrections.isEmpty ? .message("No writing found on this page.")
+                if !self.saveFailed {
+                    self.status = changed ? .message("Part of the page changed while it was read. Generate again for that part.") : lines.isEmpty && corrections.isEmpty ? .message("No writing found on this page.")
                         : added == 0 && self.skippedNotes > 0 ? .message("An accepted note has no English meaning yet, so no card was made from it. Add one and try again.")
                         : added == 0 ? .message("No new cards found.") : .idle
                 }
@@ -252,7 +270,7 @@ final class PageFlashcards {
         return newTask
     }
 
-    /// Adds drafts for `lines`; returns how many were new. Also usable directly with injected lines.
+    /// Adds drafts for `lines`; returns how many are new or changed. Also usable directly with injected lines.
     @discardableResult
     func merge(lines: [RecognizedLine], digest: String, corrections: [AcceptedAnnotation] = [],
                vocabulary: StarterVocabulary = .standard, drawing: PKDrawing? = nil) -> Int {
@@ -388,36 +406,83 @@ final class PageFlashcards {
             cards[i].status = .draft
             cards[i].needsReview = true
         }
+        var drafts: [(line: RecognizedLine, draft: FlashcardDraft, key: String, card: Int?)] = []
         for (index, line) in lines.enumerated() where !claimedLines.contains(index) {
             guard var draft = FlashcardExtractor.extract(from: line, vocabulary: vocabulary,
                                                          lexicon: usesDictionary ? Lexicon.ifLoaded : nil) else { continue }
             draft.sourceText = line.rawText
             draft.needsReview = draft.needsReview || line.needsReview
             let key = Self.dedupeKey(front: draft.front, back: draft.back, kind: draft.kind)
-            let existing = cards.firstIndex(where: { ($0.dedupeKey ?? Self.dedupeKey(front: $0.front, back: $0.back, kind: $0.kind)) == key })
-            if draft.filled, existing.map({ cards[$0].status != .discarded }) ?? true { filledBounds.append(line.bounds) }
-            if let i = existing {
-                // Same card seen again: keep edits, re-anchor to this ink.
-                if line.needsReview, cards[i].status != .discarded {
-                    // The readings of this ink now disagree: flag it, and an approved card must be approved again.
-                    cards[i].needsReview = true
-                    if cards[i].status == .approved { cards[i].status = .draft }
-                }
-                // If its ink changed since it was approved, it must be approved again.
-                anchor(i, to: line.bounds, digest: digest)
+            let card = cards.firstIndex { ($0.dedupeKey ?? Self.dedupeKey(front: $0.front, back: $0.back, kind: $0.kind)) == key }
+            drafts.append((line, draft, key, card))
+        }
+        let matched = Set(drafts.compactMap(\.card))
+        for (line, draft, key, card) in drafts {
+            if draft.filled, card.map({ cards[$0].status != .discarded }) ?? true { filledBounds.append(line.bounds) }
+            if let i = card {
+                // The word is on the page twice, or an accepted note already speaks for its card.
+                guard usedCards.insert(cards[i].id).inserted else { continue }
+                sawAgain(i, as: draft, line: line, digest: digest, activeNotes: activeNotes)
                 cards[i].dedupeKey = key
                 continue
             }
-            cards.append(PageFlashcard(
+            // The note at this place made a card before, and now reads differently: it was finished or corrected. That card
+            // follows it, rather than a second card appearing for the same note.
+            if let i = cards.indices.first(where: { i in
+                !matched.contains(i) && !usedCards.contains(cards[i].id) && cards[i].correction == nil
+                    && cards[i].status != .discarded && Self.samePlace(cards[i].sourceBounds, line.bounds)
+            }) {
+                usedCards.insert(cards[i].id)
+                let sameInk = digest == currentDigest && cards[i].sourceDigest != nil && isCurrent(cards[i])
+                    && cards[i].sourceDigest == regionDigest(line.bounds)
+                // The same ink read another way is no reason to change what the student checked or typed.
+                if sameInk, cards[i].edited || cards[i].status == .approved { continue }
+                if cards[i].edited {
+                    cards[i].needsReview = true
+                } else {
+                    cards[i].front = draft.front
+                    cards[i].back = draft.back
+                    cards[i].kind = draft.kind
+                    cards[i].needsReview = draft.needsReview
+                }
+                cards[i].status = .draft
+                cards[i].sourceText = draft.sourceText
+                cards[i].dedupeKey = key
+                anchor(i, to: line.bounds, digest: digest)
+                added += 1
+                continue
+            }
+            let new = PageFlashcard(
                 id: UUID(), front: draft.front, back: draft.back, kind: draft.kind,
-                sourceText: draft.sourceText, needsReview: draft.needsReview || line.needsReview,
+                sourceText: draft.sourceText, needsReview: draft.needsReview,
                 sourceBounds: line.bounds, inkDigest: digest, status: .draft, edited: false,
                 dedupeKey: key, sourceDigest: digest == currentDigest ? regionDigest(line.bounds) : nil
-            ))
+            )
+            cards.append(new)
+            usedCards.insert(new.id)
             added += 1
         }
         save()
         return added
+    }
+
+    /// The same card read again: the student's edits and approval are kept while its ink is the same.
+    private func sawAgain(_ i: Int, as draft: FlashcardDraft, line: RecognizedLine, digest: String, activeNotes: Set<UUID>) {
+        if line.needsReview, cards[i].status != .discarded {
+            // The readings of this ink now disagree: flag it, and an approved card must be approved again.
+            cards[i].needsReview = true
+            if cards[i].status == .approved { cards[i].status = .draft }
+        }
+        // If its ink changed since it was approved, it must be approved again.
+        anchor(i, to: line.bounds, digest: digest)
+        // The accepted note it was made from is gone (undone, say): the card stands on this reading now.
+        if let note = cards[i].correction?.annotationID, !activeNotes.contains(note) { cards[i].correction = nil }
+        // An unchecked card takes this reading's punctuation and doubts, which may have been cleared up.
+        if cards[i].status == .draft, !cards[i].edited, cards[i].correction == nil {
+            cards[i].front = draft.front
+            cards[i].back = draft.back
+            cards[i].needsReview = draft.needsReview
+        }
     }
 
     /// Accepted notes changed (accepted, replaced, undone): the cards already made follow them at once, without reading the page
@@ -446,6 +511,12 @@ final class PageFlashcards {
             changed = true
         }
         if changed { save() }
+    }
+
+    /// Whether one of two notes lies mostly within the other: the same note, before and after it was finished.
+    private static func samePlace(_ a: CGRect, _ b: CGRect) -> Bool {
+        let smaller = min(a.width * a.height, b.width * b.height)
+        return smaller > 0 && overlap(a, b) >= smaller * 0.6
     }
 
     private static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
@@ -539,6 +610,15 @@ final class PageFlashcards {
         save()
     }
 
+    /// Keeps an out-of-date card as it is: a draft tied to the ink that is there now, for the student to approve again.
+    func keep(_ id: UUID) {
+        guard let i = cards.firstIndex(where: { $0.id == id }), let digest = currentDigest, !isCurrent(cards[i]) else { return }
+        cards[i].status = .draft
+        cards[i].inkDigest = digest
+        cards[i].sourceDigest = cards[i].sourceBounds.isEmpty ? nil : regionDigest(cards[i].sourceBounds) ?? Self.noInk
+        save()
+    }
+
     /// Returns a discarded or approved card to draft.
     func restoreToDraft(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -596,7 +676,12 @@ final class PageFlashcards {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return
         } catch {
-            fail(error)
+            fail("couldn't be opened")
+            return
+        }
+        struct Header: Decodable { var version: Int }
+        if let header = try? JSONDecoder().decode(Header.self, from: data), header.version > 1 {
+            fail("were saved by a newer version of JIBIJI")
             return
         }
         do {
@@ -611,22 +696,23 @@ final class PageFlashcards {
                 return c
             }
         } catch {
-            fail(error)
+            fail("couldn't be read")
+            canStartOver = true
         }
     }
 
-    private func fail(_ error: any Error) {
+    private func fail(_ reason: String) {
         canSave = false
-        loadError = "Saved flashcards (\(fileURL.lastPathComponent)) couldn't be read, so changes won't be saved. The file is untouched."
-        status = .message(loadError ?? "")
+        loadError = "Saved flashcards (\(fileURL.lastPathComponent)) \(reason), so changes won't be saved. The file is untouched."
     }
 
     /// Keeps the unreadable file under another name and starts this page's cards again. Only ever at the student's request.
     func startOver() {
-        guard loadError != nil else { return }
+        guard canStartOver else { return }
         do {
             _ = try NoteStore.setAside(fileURL)
             loadError = nil
+            canStartOver = false
             canSave = true
             status = .idle
             save()
@@ -655,7 +741,17 @@ final class PageFlashcards {
             saveFailed = false
         } catch {
             saveFailed = true
-            status = .message("Couldn't save flashcards.")
+            status = .message(Self.saveProblem)
+            onSaveFailed?()
         }
+    }
+
+    private static let saveProblem = "Couldn't save flashcards. They are kept, and saving will be tried again."
+
+    /// Tries a failed save again.
+    func saveIfNeeded() {
+        guard saveFailed else { return }
+        save()
+        if !saveFailed, status == .message(Self.saveProblem) { status = .idle }
     }
 }

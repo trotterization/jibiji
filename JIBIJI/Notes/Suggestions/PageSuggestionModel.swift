@@ -417,6 +417,8 @@ final class PageSuggestionModel {
     private(set) var storageProblem: String?
 
     @ObservationIgnored private(set) var revision = 0
+    /// Strokes written while a request is running.
+    @ObservationIgnored private var addedDuringRequest: [CGRect] = []
     @ObservationIgnored private let reader: any InkLineReader
     @ObservationIgnored private let vocabulary: StarterVocabulary
     @ObservationIgnored private let store: SuggestionStore
@@ -426,6 +428,10 @@ final class PageSuggestionModel {
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     /// Accepted notes changed (accepted, replaced, moved, undone, removed). The page keeps its cards in step.
     @ObservationIgnored var onNotesChanged: (() -> Void)?
+    /// The last save failed: what is shown is not on disk yet.
+    @ObservationIgnored private(set) var saveFailed = false
+    /// Called when a save fails. The page tries again, with its ink.
+    @ObservationIgnored var onSaveFailed: (() -> Void)?
 
     init(
         pageID: String,
@@ -443,8 +449,10 @@ final class PageSuggestionModel {
             // Keep the unreadable file untouched: never write over it.
             annotations = []
             canSave = false
-            needsFreshStart = true
-            storageProblem = "This page's accepted suggestions couldn't be read, so new ones can't be saved. Your ink is untouched."
+            // Only a damaged file can be started over: not one a newer app wrote, nor one that just can't be opened now.
+            needsFreshStart = error is DecodingError
+            let reason = error is SuggestionStore.NewerFile ? "were saved by a newer version of JIBIJI" : "couldn't be read"
+            storageProblem = "This page's accepted suggestions \(reason), so new ones can't be saved. Your ink is untouched."
             Logger.notes.error("Couldn't read annotations for \(pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -462,6 +470,8 @@ final class PageSuggestionModel {
             needsFreshStart = false
             canSave = true
             storageProblem = nil
+            // Notes accepted meanwhile are on screen; they belong in the new file.
+            persist()
         } catch {
             storageProblem = "The unreadable file couldn't be moved: \(error.localizedDescription)"
         }
@@ -505,6 +515,16 @@ final class PageSuggestionModel {
         return kept.isSubset(of: strokeIDs) && !replacement.replacementStrokeIDs.isDisjoint(with: strokeIDs)
     }
 
+    /// Strokes were added and nothing else changed: the student went on writing. Suggestions for other notes stay, and a running
+    /// request goes on; what it says about ink near the new strokes is dropped when it finishes.
+    func inkAdded(_ added: [CGRect]) {
+        pending.removeAll { InkSelection.touches($0.anchor, added) }
+        if status == .checking { addedDuringRequest += added } else { status = .idle }
+    }
+
+    /// Whether something here depends on the ink staying as it is.
+    var isWaitingOnInk: Bool { !pending.isEmpty || status == .checking }
+
     /// The page is no longer shown: drop pending suggestions and any running request. Accepted notes stay.
     func cancelPending() {
         #if DEBUG
@@ -545,6 +565,7 @@ final class PageSuggestionModel {
             return
         }
         status = .checking
+        addedDuringRequest = []
         let requested = revision
         let reader = reader
         task = Task { [weak self] in
@@ -592,7 +613,8 @@ final class PageSuggestionModel {
             DebugTrace.log("crosscheck done lines=\(lines.count)")
             #endif
             let decided = decide(lines, drawing: drawing, strokeIDs: strokeIDs, readable: readable)
-            pending = decided.pending
+            pending = decided.pending.filter { !InkSelection.touches($0.anchor, addedDuringRequest) }
+            let changed = pending.count < decided.pending.count
             let unreadable = decided.unreadable, unmatched = decided.unmatched
             // Only when nothing else was offered, so it never sits beside working suggestions looking like a failure.
             #if DEBUG
@@ -609,6 +631,8 @@ final class PageSuggestionModel {
                 status = .message(Self.noMatchMessage(unmatched))
             } else if pending.isEmpty, !decided.complete.isEmpty {
                 status = .message(Self.completeMessage(decided.complete))
+            } else if pending.isEmpty, changed {
+                status = .message("That writing changed while it was being read. Ask again.")
             } else {
                 status = pending.isEmpty ? .message("No clear reading found. Try a smaller group of words or clearer spacing. Your ink is unchanged.") : .idle
             }
@@ -816,6 +840,7 @@ final class PageSuggestionModel {
                                       replacement: recovery)
         do {
             try store.save(annotations + [note], pageID: pageID)
+            saveFailed = false
             annotations.append(note)
             undoStack.append(note.id)
             pending.removeAll { $0.id == item.id }
@@ -837,6 +862,7 @@ final class PageSuggestionModel {
         do {
             try store.save(updated, pageID: pageID)
             annotations = updated
+            saveFailed = false
             storageProblem = nil
             return true
         } catch {
@@ -895,14 +921,20 @@ final class PageSuggestionModel {
         persist()
     }
 
+    /// Tries a failed save again.
+    func saveIfNeeded() { if saveFailed { persist() } }
+
     private func persist() {
         guard canSave else { return }
         do {
             try store.save(annotations, pageID: pageID)
             storageProblem = nil
+            saveFailed = false
             onNotesChanged?()
         } catch {
             storageProblem = "Suggestions couldn't be saved: \(error.localizedDescription)"
+            saveFailed = true
+            onSaveFailed?()
             Logger.notes.error("Couldn't save annotations for \(self.pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -911,6 +943,9 @@ final class PageSuggestionModel {
 /// Accepted annotations as one small JSON file per page, written atomically beside the page's ink file.
 struct SuggestionStore: Sendable {
     let directory: URL
+
+    /// Written by a newer version of the app.
+    struct NewerFile: Error {}
 
     private struct File: Codable {
         var version: Int
@@ -929,9 +964,9 @@ struct SuggestionStore: Sendable {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return []
         }
-        let file = try JSONDecoder().decode(File.self, from: data)
-        guard file.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
-        return file.annotations
+        struct Header: Decodable { var version: Int }
+        if let header = try? JSONDecoder().decode(Header.self, from: data), header.version > 1 { throw NewerFile() }
+        return try JSONDecoder().decode(File.self, from: data).annotations
     }
 
     func save(_ annotations: [AcceptedAnnotation], pageID: String) throws {

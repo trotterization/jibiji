@@ -426,6 +426,7 @@ extension View {
     public func toolbar(@ToolbarContentBuilder content: () -> some ToolbarContent) -> some View { self }
     public func sheet(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> some View) -> some View { self }
     public func sheet<I: Identifiable>(item: Binding<I?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (I) -> some View) -> some View { self }
+    public func interactiveDismissDisabled(_: Bool = true) -> some View { self }
     public func popover(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> some View) -> some View { self }
     public func alert(_: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> some View, @ViewBuilder message: () -> some View) -> some View { self }
     @_disfavoredOverload public func alert(_: some StringProtocol, isPresented: Binding<Bool>, @ViewBuilder actions: () -> some View, @ViewBuilder message: () -> some View) -> some View { self }

@@ -237,7 +237,7 @@ struct HomeView: View {
             if !notebook.deletedPages.isEmpty {
                 Menu("Recently Deleted", systemImage: "trash") {
                     ForEach(notebook.deletedPages) { page in
-                        Button("Put Back “\(page.title)”", systemImage: "arrow.uturn.backward") { notebook.restorePage(page.pageID) }
+                        Button("Put Back \(page.label)", systemImage: "arrow.uturn.backward") { notebook.restorePage(page.pageID) }
                     }
                 }
             }

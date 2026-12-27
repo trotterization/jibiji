@@ -191,6 +191,10 @@ struct NoteStore: Sendable {
         var info: NotebookLibrary.PageInfo?
         var deletedAt: Date
         var id: String { pageID }
+        /// Unnamed pages are named by position, so two can both have been "Page 2": the time tells them apart.
+        var label: String {
+            deletedAt == .distantPast ? title : "\(title), deleted \(deletedAt.formatted(date: .abbreviated, time: .shortened))"
+        }
     }
 
     private static let trashNote = "trash.json"
@@ -202,10 +206,10 @@ struct NoteStore: Sendable {
             .map(\.lastPathComponent).filter { Self.pageNumber(of: $0) != nil }
     }
 
-    /// Deleted pages, the latest first.
-    func trashedPages() -> [TrashedPage] {
+    /// Deleted pages, the latest first. A page still in the list was not deleted after all.
+    func trashedPages(listed: [String]) -> [TrashedPage] {
         let decoder = JSONDecoder()
-        return trashedPageIDs().map { id in
+        return trashedPageIDs().filter { !listed.contains($0) }.map { id in
             (try? Data(contentsOf: trashFolder(id).appending(path: Self.trashNote)))
                 .flatMap { try? decoder.decode(TrashedPage.self, from: $0) }
                 ?? TrashedPage(pageID: id, title: "Page", position: .max, info: nil, deletedAt: .distantPast)
@@ -237,23 +241,41 @@ struct NoteStore: Sendable {
         }
     }
 
-    func trash(_ page: TrashedPage) throws {
+    /// Takes a page out of the list and moves its files to the trash. The note that says where it went is written first, so
+    /// wherever this stops, the page is in the notebook or in the trash's list, never in neither.
+    func trash(_ page: TrashedPage, leaving remaining: [String], from current: [String]) throws {
         let folder = trashFolder(page.pageID)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             try JSONEncoder().encode(page).write(to: folder.appending(path: Self.trashNote), options: .atomic)
-            try moveFiles(of: page.pageID, from: directory, to: folder)
+            try savePageIDs(remaining)
+            do { try moveFiles(of: page.pageID, from: directory, to: folder) } catch {
+                // If even the old list can't be written back, the page stays in the trash's list and can be put back there.
+                try? savePageIDs(current)
+                throw error
+            }
         } catch {
-            // The page stays where it was. The folder goes only if no page file is left in it.
-            if let left = try? files(of: page.pageID, in: folder), left.isEmpty { try? FileManager.default.removeItem(at: folder) }
+            if (try? loadPageIDs())?.contains(page.pageID) == true { emptyTrashFolder(page.pageID) }
             throw error
         }
     }
 
-    /// Puts a deleted page's files back. Fails, changing nothing, if a file with the same name is there.
-    func untrash(_ pageID: String) throws {
+    /// Puts a deleted page's files back and lists it again. Fails, changing nothing, if a file with the same name is there.
+    /// Its trash note goes last, so a restore that is cut short can be done again.
+    func untrash(_ pageID: String, listing restored: [String]) throws {
         let folder = trashFolder(pageID)
+        let before = try files(of: pageID, in: folder)
         try moveFiles(of: pageID, from: folder, to: directory)
+        do { try savePageIDs(restored) } catch {
+            for file in before { try? FileManager.default.moveItem(at: directory.appending(path: file.lastPathComponent), to: file) }
+            throw error
+        }
+        emptyTrashFolder(pageID)
+    }
+
+    /// Removes a page's trash folder, only when no page file is left in it.
+    private func emptyTrashFolder(_ pageID: String) {
+        let folder = trashFolder(pageID)
         if let left = try? files(of: pageID, in: folder), left.isEmpty { try? FileManager.default.removeItem(at: folder) }
     }
 

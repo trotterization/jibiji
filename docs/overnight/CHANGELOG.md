@@ -69,3 +69,24 @@ Branch `claude/sharp-newton-9n1lcu`, from main `923ba14`. Newest last. "Linux te
 - **New check**: `scripts/linux-tests/check-screens.sh` type-checks six SwiftUI files without a Mac.
 - Checked: 27 new tests (`NotebookSafetyTests`, `CardLifeTests`); Linux tests 341 + 38 passed; screens type-check. The scrolling
   test in `CanvasTests` has not been compiled or run. No Simulator or iPad run.
+
+## Second review (backlog R1 to R17)
+
+Several of these fix mistakes in tonight's own changes above.
+
+- **Deleting or restoring a page is safe if the app stops halfway.** The note saying where the page went is written first and
+  removed last, so the page is always in the notebook or in Recently Deleted.
+- **You can keep writing while the app reads.** New strokes no longer cancel Suggest or Generate, or clear suggestions for other
+  notes. A suggestion still goes when you write on or beside its own note. Erase, undo, move and Replace drop everything, as before.
+- **Finishing or correcting a note updates its card** instead of adding a second one. It needs approval again. A card you worded
+  yourself keeps your words and is flagged. The same ink read differently doesn't change an approved or edited card.
+- A tone mark or dot on the next line no longer makes the card above out of date.
+- **Out-of-date cards have a Keep button**, also when their note was erased. An unchecked card takes the corrected reading.
+- **Study**: English First shows only the meaning; Hanzi and Pinyin are the answer. Start Over always goes back to the whole deck.
+- Cards and accepted notes that couldn't be saved are tried again by themselves. Notes accepted while their file was damaged are
+  saved when you start over. Files from a newer version, or that just can't be opened now, are never offered for starting over.
+- Edit Card can't be swiped away with unsaved typing. A failed save is titled "Page not saved yet".
+- **New: Rename Page in the Pages menu**, while you write.
+- Recently Deleted shows when each page was deleted.
+- UI test: the Paddle v6 comparison is skipped when its model files aren't installed, as they aren't in CI. It still runs where they are.
+- Checked: 14 more tests; Linux tests 355 + 38 passed; screens type-check. No Simulator or iPad run.

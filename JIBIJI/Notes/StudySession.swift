@@ -4,15 +4,17 @@ import Foundation
 /// never changes a card.
 struct StudySession: Equatable {
     private(set) var cards: [PageFlashcard]
+    /// Every card, also while going over only the missed ones.
+    private let deck: [PageFlashcard]
     /// Where the student is; `cards.count` once every card has been answered.
     private(set) var index = 0
     /// The other side of the card is showing.
     private(set) var isFlipped = false
-    /// English (and Pinyin) first, Hanzi as the answer.
+    /// The meaning first; Hanzi and Pinyin are the answer.
     private(set) var startsWithBack = false
     private var again = Set<UUID>()
 
-    init(cards: [PageFlashcard]) { self.cards = cards }
+    init(cards: [PageFlashcard]) { self.cards = cards; deck = cards }
 
     var current: PageFlashcard? { cards.indices.contains(index) ? cards[index] : nil }
     var isFinished: Bool { !cards.isEmpty && index >= cards.count }
@@ -21,8 +23,23 @@ struct StudySession: Equatable {
     var missed: [PageFlashcard] { cards.filter { again.contains($0.id) } }
 
     /// The side to answer from, and the answer.
-    var question: String { (startsWithBack ? current?.back : current?.front) ?? "" }
-    var answer: String { (startsWithBack ? current?.front : current?.back) ?? "" }
+    var question: String {
+        guard let current else { return "" }
+        return startsWithBack ? Self.split(current.back).meaning : current.front
+    }
+    var answer: String {
+        guard let current else { return "" }
+        guard startsWithBack else { return current.back }
+        return [current.front, Self.split(current.back).pinyin].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// `hǎo — good` is Pinyin and a meaning. Showing the Pinyin with the meaning would give the answer away.
+    private static func split(_ back: String) -> (pinyin: String?, meaning: String) {
+        guard let dash = back.range(of: " — ") else { return (nil, back) }
+        let pinyin = back[..<dash.lowerBound].trimmingCharacters(in: .whitespaces)
+        let meaning = back[dash.upperBound...].trimmingCharacters(in: .whitespaces)
+        return pinyin.isEmpty || meaning.isEmpty ? (nil, back) : (pinyin, meaning)
+    }
 
     mutating func flip() { if current != nil { isFlipped.toggle() } }
 
@@ -46,10 +63,10 @@ struct StudySession: Equatable {
         isFlipped = false
     }
 
-    /// From the start with the same cards in a new order.
+    /// The cards of this pass from the start, in a new order.
     mutating func shuffle(using generator: inout some RandomNumberGenerator) {
         cards.shuffle(using: &generator)
-        restart()
+        startPass()
     }
 
     mutating func shuffle() {
@@ -57,7 +74,13 @@ struct StudySession: Equatable {
         shuffle(using: &generator)
     }
 
+    /// The whole deck from the start, also after a pass with only the missed cards.
     mutating func restart() {
+        cards = deck
+        startPass()
+    }
+
+    private mutating func startPass() {
         index = 0
         isFlipped = false
         again = []
@@ -68,6 +91,6 @@ struct StudySession: Equatable {
         let missed = missed
         guard !missed.isEmpty else { return }
         cards = missed
-        restart()
+        startPass()
     }
 }

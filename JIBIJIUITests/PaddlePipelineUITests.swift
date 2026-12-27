@@ -2,7 +2,7 @@ import XCTest
 
 final class PaddlePipelineUITests: XCTestCase {
     @MainActor
-    func testRecognitionComparisonIsAvailableWithoutChangingTheDefaultEngine() {
+    func testRecognitionComparisonIsAvailableWithoutChangingTheDefaultEngine() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-JIBIJIStoreName", "uitest-paddle-preview", "-JIBIJIResetStore", "YES"]
         app.launch()
@@ -16,6 +16,10 @@ final class PaddlePipelineUITests: XCTestCase {
         let compare = app.buttons["comparePaddlePipeline"]
         // The form can scroll: keep the comparison control reachable on small tablet windows.
         for _ in 0..<4 where !compare.isHittable { app.swipeUp() }
+        // The v6 models are not in the repository; without them the sheet says so and offers no comparison.
+        if !compare.exists, app.staticTexts["The v6 model pack is not installed."].exists {
+            throw XCTSkip("The v6 model pack is not installed. Run scripts/setup-paddle-models.sh and rebuild.")
+        }
         XCTAssertTrue(compare.waitForExistence(timeout: 10))
         compare.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "No confident reading found.")).firstMatch.waitForExistence(timeout: 10))

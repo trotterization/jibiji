@@ -343,6 +343,25 @@ enum InkSelection {
         PageFlashcards.digest(of: PKDrawing(strokes: [stroke]))
     }
 
+    /// Where strokes were added, when `new` is `old` with only strokes added at its end (none, if nothing changed). Nil for
+    /// anything else: an erase, a move, an undo. Compares cheaply, because it runs on the stroke callback.
+    static func additions(from old: PKDrawing, to new: PKDrawing) -> [CGRect]? {
+        let before = old.strokes, after = new.strokes
+        guard after.count >= before.count else { return nil }
+        for (a, b) in zip(before, after) {
+            guard a.path.count == b.path.count, a.path.creationDate == b.path.creationDate, a.transform == b.transform,
+                  a.renderBounds == b.renderBounds, (a.mask == nil) == (b.mask == nil),
+                  a.mask == nil || identity(a) == identity(b) else { return nil }
+        }
+        return after[before.count...].map(\.renderBounds)
+    }
+
+    /// Whether new writing at `added` may belong to the note at `bounds`: a mark on it, or the next word on its line.
+    static func touches(_ bounds: CGRect, _ added: [CGRect]) -> Bool {
+        let reach = bounds.insetBy(dx: -max(40, bounds.height * 1.5), dy: -8)
+        return added.contains { $0.intersects(reach) }
+    }
+
     static func indices(in drawing: PKDrawing, bounds: CGRect) -> [Int] {
         let region = bounds.insetBy(dx: -3, dy: -3)
         return drawing.strokes.indices.filter { index in

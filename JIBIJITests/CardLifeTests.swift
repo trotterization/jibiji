@@ -153,6 +153,151 @@ final class CardLifeTests {
         #expect(PageFlashcards.exportName(title: "Page 2") == "Page 2 cards")
     }
 
+    // MARK: - The same note, finished or corrected later
+
+    private let fuze = SyntheticInk.drawing(writing: "大人", origin: CGPoint(x: 100, y: 100))
+    private let english = SyntheticInk.drawing(writing: "十一", origin: CGPoint(x: 480, y: 100))
+
+    private func read(_ text: String, _ ink: PKDrawing, into deck: PageFlashcards) throws {
+        deck.inkChanged(ink)
+        deck.merge(lines: [RecognizedLine(text: text, bounds: ink.bounds)], digest: try #require(deck.currentDigest))
+    }
+
+    @Test func finishingANoteUpdatesItsCard() throws {
+        let deck = PageFlashcards(pageID: "page-1", store: store)
+        try read("负责 fùzé to be responsible for", fuze, into: deck)
+        deck.approve(try #require(deck.cards.first).id)
+        try read("负责 fùzé in charge", drawing(fuze, english), into: deck)
+        #expect(deck.cards.count == 1)
+        #expect(deck.approvedCurrent.isEmpty, "it says something else now, so it is approved again")
+        #expect(deck.currentDrafts.first?.back.contains("in charge") == true)
+    }
+
+    @Test func finishingANoteKeepsTheStudentsOwnWording() throws {
+        let deck = PageFlashcards(pageID: "page-1", store: store)
+        try read("负责 fùzé to be responsible for", fuze, into: deck)
+        let id = try #require(deck.cards.first).id
+        deck.edit(id, front: "负责", back: "fùzé — my words")
+        deck.approve(id)
+        try read("负责 fùzé in charge", drawing(fuze, english), into: deck)
+        #expect(deck.cards.map(\.back) == ["fùzé — my words"])
+        #expect(deck.currentDrafts.first?.needsReview == true && deck.staleCount == 0)
+    }
+
+    @Test func theSameInkReadAnotherWayLeavesACheckedCardAlone() throws {
+        let deck = PageFlashcards(pageID: "page-1", store: store)
+        try read("负责 fùzé to be responsible for", fuze, into: deck)
+        deck.approve(try #require(deck.cards.first).id)
+        try read("负责 fùzé in charge", fuze, into: deck)
+        #expect(deck.cards.count == 1 && deck.approvedCurrent.first?.back.contains("responsible") == true)
+    }
+
+    @Test func aMarkFromTheNextLineDoesNotTouchTheNoteAbove() throws {
+        for gap in [2.0, 6.0, 12.0] {
+            let deck = try deckWithApprovedCard()
+            let mark = SyntheticInk.drawing(writing: "一", origin: CGPoint(x: hello.bounds.midX, y: 0), glyphSize: 8)
+            let placed = mark.transformed(using: CGAffineTransform(translationX: 0, y: hello.bounds.maxY + gap - mark.bounds.minY))
+            deck.inkChanged(drawing(hello, placed))
+            #expect(deck.approvedCurrent.count == 1, "\(gap) pt below")
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    @Test func anUncheckedCardTakesTheCorrectedReading() throws {
+        let deck = PageFlashcards(pageID: "page-1", store: store)
+        try read("负责 fùzé to be responsible for?", fuze, into: deck)
+        try read("负责 fùzé to be responsible for", PKDrawing(strokes: Array(fuze.strokes.dropLast())), into: deck)
+        #expect(deck.cards.count == 1)
+        #expect(deck.cards.first?.back.hasSuffix("?") == false)
+        #expect(deck.cards.first?.needsReview == false)
+    }
+
+    @Test func anOutOfDateCardCanBeKept() throws {
+        for left in [PKDrawing(strokes: Array(hello.strokes.dropLast())), below] {
+            let deck = try deckWithApprovedCard()
+            let id = deck.cards[0].id
+            deck.inkChanged(left)
+            #expect(deck.staleCount == 1)
+            deck.keep(id)
+            #expect(deck.staleCount == 0 && deck.currentDrafts.map(\.id) == [id], "kept, and approved again by the student")
+            deck.approve(id)
+            // Also after more writing elsewhere and a relaunch.
+            let more = drawing(left, SyntheticInk.drawing(writing: "一", origin: CGPoint(x: 100, y: 1500)))
+            let reopened = PageFlashcards(pageID: "page-1", store: store)
+            reopened.inkChanged(more)
+            #expect(reopened.approvedCurrent.map(\.id) == [id])
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    // MARK: - Writing on while the page is read
+
+    private struct SlowLines: InkLineReader {
+        let result: [RecognizedLine]
+        func lines(in drawing: PKDrawing) async throws -> [RecognizedLine] {
+            try await Task.sleep(for: .milliseconds(150))
+            return result
+        }
+    }
+
+    private func page(reading lines: [RecognizedLine]) -> NotePageModel {
+        NotePageModel(pageID: "page-1", store: store, autosaveDelay: .seconds(60), lineReader: SlowLines(result: lines))
+    }
+
+    private var twoNotes: [RecognizedLine] {
+        [RecognizedLine(text: "负责", bounds: hello.bounds), RecognizedLine(text: "预习", bounds: below.bounds)]
+    }
+
+    @Test func writingOnKeepsSuggestionsForOtherNotes() async throws {
+        let page = page(reading: twoNotes)
+        let ink = drawing(hello, below)
+        page.drawingDidChange(ink)
+        page.suggestions.request(for: page.drawing)
+        // A new note while the page is read, far from both.
+        let third = SyntheticInk.drawing(writing: "一", origin: CGPoint(x: 100, y: 1500))
+        page.drawingDidChange(drawing(ink, third))
+        #expect(page.suggestions.status == .checking)
+        await page.suggestions.task?.value
+        #expect(Set(page.suggestions.pending.map(\.recognizedText)) == ["负责", "预习"])
+        let first = try #require(page.suggestions.pending.first { $0.recognizedText == "负责" }).id
+
+        // Then the next word of the second note: only that note's suggestion goes.
+        let next = SyntheticInk.drawing(writing: "一", origin: CGPoint(x: below.bounds.maxX + 20, y: 600))
+        page.drawingDidChange(drawing(ink, third, next))
+        #expect(page.suggestions.pending.map(\.id) == [first])
+        page.suggestions.accept(first)
+        #expect(page.suggestions.annotations.count == 1, "it can still be accepted")
+
+        // An erase drops everything, as before.
+        page.suggestions.request(for: page.drawing)
+        page.drawingDidChange(ink)
+        #expect(page.suggestions.status == .idle)
+    }
+
+    @Test func writingOnANoteWhileItIsReadDropsWhatWasRead() async throws {
+        let page = page(reading: [twoNotes[0]])
+        page.drawingDidChange(hello)
+        page.suggestions.request(for: page.drawing)
+        page.drawingDidChange(drawing(hello, SyntheticInk.drawing(writing: "一", origin: CGPoint(x: hello.bounds.maxX + 20, y: 100))))
+        await page.suggestions.task?.value
+        #expect(page.suggestions.pending.isEmpty)
+        #expect(page.suggestions.status == .message("That writing changed while it was being read. Ask again."))
+    }
+
+    @Test func writingOnDoesNotStopCards() async throws {
+        let page = page(reading: [helloLine])
+        page.drawingDidChange(hello)
+        page.flashcards.refresh(from: page.drawing)
+        page.drawingDidChange(drawing(hello, below))
+        await page.flashcards.task?.value
+        #expect(page.flashcards.currentDrafts.map(\.front) == ["你好"])
+        #expect(page.flashcards.staleCount == 0)
+        // An undo of the note itself does.
+        page.flashcards.refresh(from: page.drawing)
+        page.drawingDidChange(below)
+        #expect(page.flashcards.status == .idle)
+    }
+
     // MARK: - Study
 
     @Test func aStudyPassGoesThroughTheDeckAndRepeatsWhatWasMissed() {
@@ -175,12 +320,14 @@ final class CardLifeTests {
         study.mark(known: true)
         study.studyMissed()
         #expect(study.isFinished, "nothing was missed, so there is nothing to repeat")
+        study.restart()
+        #expect(study.cards.map(\.front) == ["一", "二", "三"], "Start Over is the whole deck")
     }
 
     @Test func englishFirstAndShuffle() {
         var study = StudySession(cards: (0..<20).map { card("字\($0)", "zì — word \($0)") })
         study.setStartsWithBack(true)
-        #expect(study.question == "zì — word 0" && study.answer == "字0")
+        #expect(study.question == "word 0" && study.answer == "字0\nzì", "the Pinyin is part of the answer")
         let before = study.cards
         study.mark(known: false)
         study.shuffle()
