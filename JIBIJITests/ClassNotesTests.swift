@@ -14,8 +14,9 @@ struct ClassNotesTests {
     /// ` | ` separates fields on a row, ` / ` separates rows. Each word is ink of its own, spaced as in a vocabulary list.
     private static func page(_ note: String, rowHeight: CGFloat = 95, noteGap: CGFloat = 0) -> (ink: PKDrawing, words: [Word]) {
         var strokes: [PKStroke] = [], words: [Word] = []
-        for (row, line) in note.components(separatedBy: " / ").enumerated() {
-            var x: CGFloat = 60
+        for (column, notes) in note.components(separatedBy: " || ").enumerated() {
+        for (row, line) in notes.components(separatedBy: " / ").enumerated() {
+            var x: CGFloat = 60 + CGFloat(column) * 330
             let y = 200 + CGFloat(row) * rowHeight + CGFloat(row / 3) * noteGap
             for field in line.components(separatedBy: " | ") {
                 for token in field.split(separator: " ") {
@@ -35,6 +36,7 @@ struct ClassNotesTests {
                 }
                 x += 33
             }
+        }
         }
         return (PKDrawing(strokes: strokes), words)
     }
@@ -122,6 +124,14 @@ struct ClassNotesTests {
                      "contribution / 贡献 / gòng xiàn / not bad / 可以 / kě yǐ / nucleus / 核心 / hé xīn"] {
             #expect(try await outcome(page, rowHeight: rowHeight, noteGap: noteGap).cards == cards, "\(page)")
         }
+    }
+
+    /// Two columns of stacked notes. `jí` and `zhào` share a row and spell a word together, but each is under its own Hanzi.
+    @Test(arguments: ["集 / jí / collected works || 照 / zhào / in accordance with",
+                      "jí / 集 / collected works || zhào / 照 / in accordance with",
+                      "collected works / 集 / jí || in accordance with / 照 / zhào"])
+    func notesInTwoColumnsStayApart(page: String) async throws {
+        #expect(try await outcome(page).cards.sorted() == ["照: zhào — in accordance with", "集: jí — collected works"])
     }
 
     /// Writing under a note that is not a meaning of it stays a line of its own.

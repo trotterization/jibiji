@@ -255,10 +255,24 @@ enum NoteGrouping {
         }
     }
 
+    /// Whether two of these cells, side by side, are each directly under or over Hanzi of their own. In notes set out in columns,
+    /// `jí` under 集 and `zhào` under 照 share a row and happen to spell a word, but they are two notes.
+    static func haveOwnHanzi(_ row: [NoteLayout.CellCandidate], hanzi: [NoteLayout.CellCandidate]) -> Bool {
+        let owners = row.map { cell in
+            Set(hanzi.filter { other in
+                let gap = max(cell.bounds.minY - other.bounds.maxY, other.bounds.minY - cell.bounds.maxY)
+                return gap >= -1 && gap <= 2 * max(cell.bounds.height, other.bounds.height)
+                    && min(cell.bounds.maxX, other.bounds.maxX) - max(cell.bounds.minX, other.bounds.minX) > 0.3 * min(cell.bounds.width, other.bounds.width)
+            }.map(\.strokeIndices))
+        }.filter { !$0.isEmpty }
+        return owners.indices.contains { i in owners[(i + 1)...].contains { $0.isDisjoint(with: owners[i]) } }
+    }
+
     /// Pinyin written with a word space (`hǎo | xiang`) is several cells. A Pinyin piece followed on the same row by
     /// pieces that are only Pinyin syllables is one Pinyin field; its syllables are not English and are not lost.
     private static func joinLatinNeighbours(_ input: [Piece], vocabulary: StarterVocabulary) -> [Piece] {
         var pieces = input
+        let hanzi = input.filter { $0.parsed.hanzi != nil }.map(\.reading.cell)
         var index = 0
         while index < pieces.count {
             let a = pieces[index]
@@ -270,7 +284,8 @@ enum NoteGrouping {
                 let overlap = min(ab.maxY, bb.maxY) - max(ab.minY, bb.minY)
                 let gap = bb.minX - ab.maxX
                 let reach = 3.5 * max(a.reading.cell.scale, b.reading.cell.scale, 12)
-                guard overlap > 0.4 * min(ab.height, bb.height), gap >= -1, gap <= reach else { return nil }
+                guard overlap > 0.4 * min(ab.height, bb.height), gap >= -1, gap <= reach,
+                      !haveOwnHanzi([a.reading.cell, b.reading.cell], hanzi: hanzi) else { return nil }
                 return (j, gap)
             }.min { $0.1 < $1.1 }
             guard let (j, _) = next else { index += 1; continue }

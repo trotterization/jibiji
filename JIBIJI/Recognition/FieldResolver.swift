@@ -423,12 +423,25 @@ enum FieldResolver {
         FieldValidation.words(text.lowercased()).joined(separator: " ")
     }
 
+    /// Candidates grouped by `key`, best group first. Groups nothing tells apart stay in the order they were read, so the same
+    /// ink always gives the same answer.
+    private static func ranked(_ candidates: [Candidate], by key: (Candidate) -> String,
+                               _ better: ((key: String, value: [Candidate]), (key: String, value: [Candidate])) -> Bool) -> [(key: String, value: [Candidate])] {
+        var groups: [(key: String, value: [Candidate])] = []
+        for candidate in candidates {
+            let k = key(candidate)
+            if let i = groups.firstIndex(where: { $0.key == k }) { groups[i].value.append(candidate) } else { groups.append((k, [candidate])) }
+        }
+        return groups.enumerated().sorted { a, b in
+            better(a.element, b.element) || (!better(b.element, a.element) && a.offset < b.offset)
+        }.map(\.element)
+    }
+
     private static func pickHanzi(_ candidates: [Candidate], entry: NoteGrouping.Entry, vocabulary: StarterVocabulary, note: (String) -> Void) -> ResolvedField {
         guard !candidates.isEmpty else {
             return entry.hanzi == nil ? .absent : ResolvedField(value: nil, status: .unresolved)
         }
-        let groups = Dictionary(grouping: candidates, by: \.text)
-        let ranked = groups.sorted { a, b in
+        let ranked = ranked(candidates, by: \.text) { a, b in
             let sa = Set(a.value.map(\.source)).count, sb = Set(b.value.map(\.source)).count
             if sa != sb { return sa > sb }
             return (a.value.map(\.rank).min() ?? 9) < (b.value.map(\.rank).min() ?? 9)
@@ -449,7 +462,6 @@ enum FieldResolver {
             return pinyinSeen || entry.pinyin != nil ? ResolvedField(value: nil, status: .unresolved, note: "no reading is valid Pinyin") : .absent
         }
         // Readings with the same letters are one answer; a toned spelling beats a toneless one.
-        let groups = Dictionary(grouping: candidates) { FieldValidation.letters(FieldValidation.words($0.text)) }
         func fits(_ letters: String) -> Bool {
             guard let hanzi else { return true }
             return FieldValidation.fitsHanzi(letters, hanzi: hanzi, vocabulary: vocabulary)
@@ -457,7 +469,7 @@ enum FieldResolver {
         // Only the beginning of the Hanzi's reading (`xue xi shi` of `xuexishiji`): an incomplete reading.
         let wholeReading = hanzi.map { ReadingCrossCheck.romanization(of: $0) } ?? ""
         func incomplete(_ letters: String) -> Bool { letters != wholeReading && wholeReading.hasPrefix(letters) }
-        let ranked = groups.sorted { a, b in
+        let ranked = ranked(candidates, by: { FieldValidation.letters(FieldValidation.words($0.text)) }) { a, b in
             let fa = fits(a.key), fb = fits(b.key)
             if fa != fb { return fa }
             if fa, incomplete(a.key) != incomplete(b.key) { return incomplete(b.key) }
@@ -498,10 +510,15 @@ enum FieldResolver {
             // Written, but every reading looked like Pinyin: not English.
             return entry.english == nil ? .absent : ResolvedField(value: nil, status: .unresolved, note: "it is not recognizable English (it looked like garbled Pinyin)")
         }
-        let groups = Dictionary(grouping: candidates) { normalized($0.text) }
-        let ranked = groups.sorted { a, b in
+        // Between readings as many readers saw, the one spelled in real words.
+        var misspelled: [String: Int] = [:]
+        for key in Set(candidates.map { normalized($0.text) }) {
+            misspelled[key] = key.split(separator: " ").filter { !FieldValidation.isEnglishWord(String($0), vocabulary: vocabulary) }.count
+        }
+        let ranked = ranked(candidates, by: { normalized($0.text) }) { a, b in
             let sa = Set(a.value.map(\.source)).count, sb = Set(b.value.map(\.source)).count
             if sa != sb { return sa > sb }
+            if misspelled[a.key] != misspelled[b.key] { return misspelled[a.key]! < misspelled[b.key]! }
             return (a.value.map(\.rank).min() ?? 9) < (b.value.map(\.rank).min() ?? 9)
         }
         // The dictionary's meanings of these Hanzi decide between readings: a reader that saw `to seem like` beats two that

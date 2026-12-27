@@ -103,3 +103,5 @@ A second reviewer checked tonight's changes and walked through a class session a
 | # | Pri | Item | State |
 | --- | --- | --- | --- |
 | W1 | P1 | In notes stacked as Hanzi, Pinyin, English down a column, each English went to the note below it (also on main) | done |
+| W2 | P1 | In two columns, `jí` under 集 and `zhào` under 照 were joined as one word's Pinyin (also on main) | done |
+| W3 | P2 | When all readers differed, the English or Hanzi picked changed from one launch to the next | done |

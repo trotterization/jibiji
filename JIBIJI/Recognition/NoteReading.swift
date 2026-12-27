@@ -62,7 +62,8 @@ enum NoteReading {
         // syllable that is also an English word (`she`) is never taken for a meaning and split off.
         var phraseRows = Set<[Int]>()
         for row in rowReads {
-            guard let phrase = phraseReading(row.readings, vocabulary: vocabulary) else { continue }
+            guard let phrase = phraseReading(row.readings, vocabulary: vocabulary),
+                  !NoteGrouping.haveOwnHanzi(row.cells, hanzi: cells.filter { !StarterVocabulary.hanzi(in: ownReads[$0.strokeIndices]?.text ?? "").isEmpty }) else { continue }
             let keys = Set(row.cells.map(\.strokeIndices))
             guard let at = cells.firstIndex(where: { keys.contains($0.strokeIndices) }) else { continue }
             var whole = row.cells[0]

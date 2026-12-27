@@ -49,6 +49,19 @@ struct CardAccuracyTests {
         return model
     }
 
+    /// Three readers, three answers: nothing but the spelling tells them apart. The same ink has to give the same card each time.
+    @Test(arguments: [(["morc", "more", "mare"], "more"), (["morc", "mare", "more"], "mare"), (["to fail", "ta fail", "fo fail"], "to fail"),
+                      (["hause cat", "house cxt", "house cat"], "house cat")])
+    func readersThatAllDifferAlwaysGiveTheSameEnglish(seen: [String], expected: String) {
+        let entry = NoteGrouping.Entry(hanzi: .init(text: "矗", cellText: "矗", strokeIndices: [0], bounds: .zero),
+                                       english: .init(text: seen[0], cellText: seen[0], strokeIndices: [1], bounds: .zero),
+                                       arrangement: .sideBySide, uncertainty: [])
+        let engines: [NoteEvidence.Engine] = [.pencilKit, .vision, .paddleServer]
+        let readings = engines.flatMap { [NoteEvidence.Reading(text: "矗", engine: $0, scope: .cell, field: .hanzi)] }
+            + zip(engines, seen).map { NoteEvidence.Reading(text: $1, engine: $0, scope: .cell, field: .english) }
+        #expect(FieldResolver.resolve(entry: entry, readings: readings).english.value == expected)
+    }
+
     // MARK: - Suggest
 
     @MainActor @Test(arguments: [("苹果", "píngguǒ", "apple"), ("猫", "māo", "cat"), ("老师", "lǎo shī", "teacher"),

@@ -167,3 +167,21 @@ The checks above had one note on each page. This one wrote many correct notes on
 - **Stacked notes keep their own English.** 贡献 / gòng xiàn / contribution, written above 可以, gave "contribution" to 可以. The meaning, the
   gaps and the arrangement repeating down the column now decide. Tried at five spacings, tight to loose.
 - Checked: 4 more test cases; Linux tests 374 + 38 passed. No Simulator or iPad run.
+
+## Two columns, and the same answer every time (backlog W2 and W3, 18:05 UTC)
+
+Two columns of correct notes on a page, read perfectly:
+
+| Page | Notes | Right on main | Right now |
+| --- | --- | --- | --- |
+| Lists, one note a row | 480 | 450 | 479 |
+| Stacked: Hanzi, Pinyin, English | 480 | 3 | 480 |
+| Stacked: Pinyin, Hanzi, English | 468 | 467 | 467 |
+| Stacked: English, Hanzi, Pinyin | 300 | 295 | 300 |
+
+- **Notes in two columns stay apart.** Pinyin side by side is no longer joined into one word when each piece is directly under or over
+  Hanzi of its own. A word written with wide gaps between its syllables still counts as one.
+- **The same ink gives the same answer.** When every reader read the English differently, the winner was picked by chance and could change
+  each time the app was started. Now real words win ("more" over "morc"), then the first reader. Three full runs gave identical results.
+- Uneven writing (words 9 pt up or down, sizes 20% off) changed little: 12 of 600 stacked notes were missed, tried before these fixes.
+- Checked: 7 more test cases; Linux tests 376 + 38 passed. No Simulator or iPad run.
