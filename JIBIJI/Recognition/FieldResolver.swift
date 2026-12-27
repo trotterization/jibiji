@@ -476,15 +476,63 @@ enum FieldResolver {
             if sa != sb { return sa > sb }
             return (a.value.map(\.rank).min() ?? 9) < (b.value.map(\.rank).min() ?? 9)
         }
-        let best = ranked[0]
+        // The dictionary's meanings of these Hanzi decide between readings: a reader that saw `to seem like` beats two that
+        // saw `to seen like`, however many agree.
+        let meanings = dictionaryMeanings(of: hanzi, vocabulary: vocabulary)
+        let meaningKeys = Set(meanings.map(normalized))
+        let dictionaryPick = ranked.firstIndex { meaningKeys.contains($0.key) }
+        let best = ranked[dictionaryPick ?? 0]
         let sources = Array(Set(best.value.map(\.source))).sorted()
-        for other in ranked.dropFirst() { note("English reading not used: “\(other.value[0].text)” (\(Set(other.value.map(\.source)).sorted().joined(separator: ", ")))") }
-        let value = best.value.min { $0.rank < $1.rank }!.text
-        let grounded = vocabulary.entries.contains { entry in entry.glosses.contains { normalized($0) == best.key } }
+        for other in ranked where other.key != best.key { note("English reading not used: “\(other.value[0].text)” (\(Set(other.value.map(\.source)).sorted().joined(separator: ", ")))") }
+        var value = best.value.min { $0.rank < $1.rank }!.text
+        var corrected = false
+        if dictionaryPick == nil, let fixed = respelled(value, toMatch: meanings) {
+            // Every reader made the same slip, into another real word: only that word takes the dictionary's spelling.
+            note("English “\(value)” is one misread word from the dictionary's “\(fixed)”: used the dictionary's spelling")
+            value = fixed
+            corrected = true
+        }
+        let grounded = dictionaryPick != nil || corrected
+            || vocabulary.entries.contains { entry in entry.glosses.contains { normalized($0) == best.key } }
         let confirmed = independent(sources) >= 2 || grounded
-        let disputed = ranked.count > 1
+        let disputed = ranked.count > 1 && dictionaryPick == nil
         return ResolvedField(value: value, status: confirmed && !disputed ? .confirmed : .tentative,
                              note: disputed ? "the readings differ" : (confirmed ? nil : "only one reader could read it"), sources: sources)
+    }
+
+    /// Each meaning the dictionary gives these Hanzi, one sense at a time (`to seem like; to look like` gives both halves).
+    private static func dictionaryMeanings(of hanzi: String?, vocabulary: StarterVocabulary) -> [String] {
+        guard let hanzi, !hanzi.isEmpty else { return [] }
+        var glosses = vocabulary.entries.filter { $0.hanzi == hanzi }.flatMap(\.glosses)
+        if let lexicon = Lexicon.ifLoaded {
+            glosses += lexicon.rows(forHanzi: hanzi).filter { !$0.isReference }.flatMap { Lexicon.cleanSenses($0.glosses) }
+        }
+        var seen = Set<String>()
+        return (glosses + glosses.flatMap { $0.components(separatedBy: ";") })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert(normalized($0)).inserted }
+    }
+
+    /// The written English with its one misread word respelled as a dictionary meaning has it: the same words in the same
+    /// order but one, and that one a letter off (two for long words). Anything further from every meaning is the student's
+    /// own wording and is left alone.
+    static func respelled(_ written: String, toMatch meanings: [String]) -> String? {
+        let words = written.split(whereSeparator: \.isWhitespace).map(String.init)
+        var fixes = Set<String>()
+        for meaning in meanings {
+            let target = meaning.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard target.count == words.count else { continue }
+            let differing = words.indices.filter { words[$0].lowercased() != target[$0].lowercased() }
+            guard differing.count == 1, let i = differing.first else { continue }
+            let (a, b) = (words[i].lowercased(), target[i].lowercased())
+            guard a.count >= 3, b.count >= 3, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { continue }
+            guard StarterVocabulary.editDistance(a, b) <= (b.count >= 7 ? 2 : 1) else { continue }
+            var fixed = words
+            fixed[i] = words[i].first?.isUppercase == true ? b.prefix(1).uppercased() + b.dropFirst() : b
+            fixes.insert(fixed.joined(separator: " "))
+        }
+        // Two meanings each one letter away (`bat` → `bag`, `bad`): no way to tell which was written.
+        return fixes.count == 1 ? fixes.first : nil
     }
 }
 

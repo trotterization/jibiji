@@ -296,5 +296,48 @@ struct RecognitionRepairTests {
         #expect(NoteReading.rowWord("好", fits: ["好"]))
         #expect(!NoteReading.rowWord("好", fits: ["hao"]))
     }
+
+    // MARK: Written English checked against the dictionary
+
+    private func seemLike(_ english: [(String, NoteEvidence.Engine)]) -> ResolvedNote {
+        let box = { (x: CGFloat) in CGRect(x: x, y: 0, width: 50, height: 50) }
+        let entry = NoteGrouping.Entry(hanzi: .init(text: "好像", cellText: "好像", strokeIndices: [0], bounds: box(0)),
+                                       pinyin: .init(text: "hao xiang", cellText: "hao xiang", strokeIndices: [1], bounds: box(60)),
+                                       english: .init(text: english[0].0, cellText: english[0].0, strokeIndices: [2], bounds: box(120)),
+                                       arrangement: .sideBySide, uncertainty: [])
+        var readings = [NoteEvidence.Engine.pencilKit, .paddle, .paddleServer].flatMap { engine in
+            [NoteEvidence.Reading(text: "好像", engine: engine, scope: .cell, field: .hanzi),
+             NoteEvidence.Reading(text: "hao xiang", engine: engine, scope: .cell, field: .pinyin)]
+        }
+        readings += english.map { NoteEvidence.Reading(text: $0.0, engine: $0.1, scope: .cell, field: .english) }
+        return FieldResolver.resolve(entry: entry, readings: readings)
+    }
+
+    /// iPad, 好像 hao xiang to seem like: two readers saw `seen`, a real word, and outvoted the one that saw `seem`.
+    @Test func theReaderThatAgreesWithTheDictionaryWinsTheEnglish() throws {
+        let note = seemLike([("to seen like", .pencilKit), ("to seen like", .paddle), ("to seem like", .paddleServer)])
+        #expect(note.english.value == "to seem like")
+        #expect(note.english.status == .confirmed)
+        var line = RecognizedLine(text: "好像 hao xiang to seen like", bounds: .init(x: 0, y: 0, width: 200, height: 50))
+        line.resolved = note
+        let card = try #require(FlashcardExtractor.extract(from: line))
+        #expect(card.back == "hǎoxiàng — to seem like")
+    }
+
+    @Test func englishEveryReaderMisreadByOneLetterTakesTheDictionarySpelling() {
+        let note = seemLike([("to seen like", .pencilKit), ("to seen like", .paddle)])
+        #expect(note.english.value == "to seem like")
+        #expect(note.diagnostics.contains { $0.contains("seen") })
+    }
+
+    @Test func englishInTheStudentsOwnWordsIsLeftAlone() {
+        #expect(seemLike([("looks like", .pencilKit), ("looks like", .paddle)]).english.value == "looks like")
+        #expect(seemLike([("to seem nice", .pencilKit), ("to seem nice", .paddle)]).english.value == "to seem nice")
+        #expect(FieldResolver.respelled("to seen like", toMatch: ["to seem like", "to look like"]) == "to seem like")
+        // One letter off two different meanings: no way to tell which was written.
+        #expect(FieldResolver.respelled("a bat", toMatch: ["a bag", "a bad"]) == nil)
+        // Short words are too easily another word to respell.
+        #expect(FieldResolver.respelled("to go", toMatch: ["to do"]) == nil)
+    }
 }
 
