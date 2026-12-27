@@ -97,3 +97,9 @@ A second reviewer checked tonight's changes and walked through a class session a
 | V1 | P1 | Right Pinyin with no English got another reading's meaning: 故事 gùshi "old practice" (also on main) | done |
 | V2 | P2 | `old variant of` rows hid the real word of the same reading (饮 yǐn) (also on main) | done |
 | V3 | P3 | "empt" from two readers was kept over "empty" from the third (from the U1 fix) | done |
+
+## Full pages (16:20 UTC)
+
+| # | Pri | Item | State |
+| --- | --- | --- | --- |
+| W1 | P1 | In notes stacked as Hanzi, Pinyin, English down a column, each English went to the note below it (also on main) | done |

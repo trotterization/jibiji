@@ -1,6 +1,6 @@
 # Overnight progress report (2026-12-27)
 
-Covers the work up to about 7:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
+Covers the work up to about 9 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG.md). What was planned: [BACKLOG.md](BACKLOG.md).
 
 ## Where it stands
 
@@ -15,6 +15,7 @@ Covers the work up to about 7:30 am Pacific. Details of each change: [CHANGELOG.
 | --- | --- | --- |
 | Suggest | "Repaired" notes that were already right; refused děi, zhèi and nǎr | Says the note is complete; reads them |
 | English | 你 nǐ *you* lost its English; 茶 chá *tea* made no card | Kept as written, never swapped for a dictionary word one letter off |
+| Stacked notes | Hanzi / Pinyin / English down a column: each English went to the note below | Each note keeps its own |
 | Cards | Nearly all said Needs review; English lost its punctuation | Flagged only when something was filled in, changed, unclear or unknown |
 | Approved cards | One stroke anywhere on the page un-approved all of them | Only a change to the card's own note does |
 | Pages | Could not be deleted | Delete, and put back from Recently Deleted (new) |
@@ -46,7 +47,7 @@ page from the Pages menu, and opening on the last page.
 
 ## How it was checked
 
-- 373 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
+- 374 + 38 logic tests pass on Linux (305 when the night began). One is skipped by name there and runs in Xcode.
 - Four reviews: one for gaps, one for gaps and mistakes, two for mistakes only. The last three found 15 mistakes in tonight's own
   changes, and two in the merged fix PRs; each was fixed. That is a reason to read the cards code (`PageFlashcards.swift`) with care before merging.
 - 3,600 correct notes, read perfectly, went through the real code: 2 come out wrong, both flagged, against 249 on main.
@@ -59,7 +60,7 @@ page from the Pages menu, and opening on the last page.
 ## Still open
 
 - Needs Xcode: loading Home previews off the main thread, keyboard shortcuts, larger text sizes, Reduce Motion and contrast.
-- English written two rows under its Hanzi is kept only when the dictionary has that meaning (backlog U13).
+- One stacked note alone (Hanzi / Pinyin / English) keeps its English only when the dictionary has that meaning (backlog U13).
 - Main's code scanning keeps failing until this branch, or its rewording of four lines, is merged.
 
 ## Decisions for you

@@ -152,3 +152,18 @@ mistakes: lost tone marks, swapped, dropped or doubled letters. "Before" is the 
   a reading that needed more tone marks could win. Of 1,561 such notes, 9 got a wrong suggestion before and none now.
 - Checked: 3 more test cases; Linux tests 373 + 38 passed. The mistakes are made up, so this shows the logic holds when readers
   disagree, not how often real handwriting is misread.
+
+## Full pages of notes (backlog W1, 17:00 UTC)
+
+The checks above had one note on each page. This one wrote many correct notes on a page, read perfectly. "Before" is the branch at 9fd1de2.
+
+| Page | Notes | Right before | Right now |
+| --- | --- | --- | --- |
+| Vocabulary list, one note a row | 1,200 | 1,130 | 1,199 |
+| Stacked: Hanzi, Pinyin, English | 600 | 3 | 600 |
+| Stacked: Pinyin, Hanzi, English | 600 | 595 | 597 |
+| Stacked: English, Hanzi, Pinyin | 360 | 355 | 360 |
+
+- **Stacked notes keep their own English.** 贡献 / gòng xiàn / contribution, written above 可以, gave "contribution" to 可以. The meaning, the
+  gaps and the arrangement repeating down the column now decide. Tried at five spacings, tight to loose.
+- Checked: 4 more test cases; Linux tests 374 + 38 passed. No Simulator or iPad run.

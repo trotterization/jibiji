@@ -12,11 +12,11 @@ struct ClassNotesTests {
     private struct Word: Sendable { var text: String; var ids: Set<String> }
 
     /// ` | ` separates fields on a row, ` / ` separates rows. Each word is ink of its own, spaced as in a vocabulary list.
-    private static func page(_ note: String) -> (ink: PKDrawing, words: [Word]) {
+    private static func page(_ note: String, rowHeight: CGFloat = 95, noteGap: CGFloat = 0) -> (ink: PKDrawing, words: [Word]) {
         var strokes: [PKStroke] = [], words: [Word] = []
         for (row, line) in note.components(separatedBy: " / ").enumerated() {
             var x: CGFloat = 60
-            let y = 200 + CGFloat(row) * 95
+            let y = 200 + CGFloat(row) * rowHeight + CGFloat(row / 3) * noteGap
             for field in line.components(separatedBy: " | ") {
                 for token in field.split(separator: " ") {
                     var ids = Set<String>()
@@ -59,9 +59,9 @@ struct ClassNotesTests {
         })
     }
 
-    private func outcome(_ note: String) async throws -> Outcome {
+    private func outcome(_ note: String, rowHeight: CGFloat = 95, noteGap: CGFloat = 0) async throws -> Outcome {
         let lexicon = try #require(Lexicon.shared)
-        let (ink, words) = Self.page(note)
+        let (ink, words) = Self.page(note, rowHeight: rowHeight, noteGap: noteGap)
         let lines = try await Self.read(ink, words)
         let cards = lines.compactMap { FlashcardExtractor.extract(from: $0, vocabulary: .standard, lexicon: lexicon) }
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClassNotes-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -111,6 +111,17 @@ struct ClassNotesTests {
     func whatIsMissingIsFilledIn(note: String, replacement: String) async throws {
         let result = try await outcome(note)
         #expect(result.replacements == [replacement])
+    }
+
+    /// Notes one under another, three rows each: every English belongs to its own note, not to the Hanzi below it.
+    @Test(arguments: [(62.0, 0.0), (95, 0), (120, 0), (75, 90)])
+    func stackedNotesKeepTheirOwnEnglish(rowHeight: Double, noteGap: Double) async throws {
+        let cards = ["贡献: gòngxiàn — contribution", "可以: kěyǐ — not bad", "核心: héxīn — nucleus"]
+        for page in ["贡献 / gòng xiàn / contribution / 可以 / kě yǐ / not bad / 核心 / hé xīn / nucleus",
+                     "gòng xiàn / 贡献 / contribution / kě yǐ / 可以 / not bad / hé xīn / 核心 / nucleus",
+                     "contribution / 贡献 / gòng xiàn / not bad / 可以 / kě yǐ / nucleus / 核心 / hé xīn"] {
+            #expect(try await outcome(page, rowHeight: rowHeight, noteGap: noteGap).cards == cards, "\(page)")
+        }
     }
 
     /// Writing under a note that is not a meaning of it stays a line of its own.

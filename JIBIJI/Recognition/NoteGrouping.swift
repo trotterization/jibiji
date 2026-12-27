@@ -478,6 +478,11 @@ enum NoteGrouping {
         }
 
         var used = Set<Int>()
+        for (entry, piece) in stackedEnglish(pieces, anchors: anchorPieces, vocabulary: vocabulary) {
+            guard entries[entry].english == nil, let text = pieces[piece].parsed.english ?? pieces[piece].parsed.ambiguousLatin else { continue }
+            entries[entry].english = field(text, pieces[piece])
+            used.insert(piece)
+        }
         for link in links.sorted(by: { $0.score > $1.score }) where !used.contains(link.piece) && link.score > 0 {
             let piece = pieces[link.piece]
             var entry = entries[link.anchor]
@@ -562,6 +567,56 @@ enum NoteGrouping {
         return all.sorted {
             let a = $0.bounds, b = $1.bounds
             return abs(a.minY - b.minY) > min(a.height, b.height) / 2 ? a.minY < b.minY : a.minX < b.minX
+        }
+    }
+
+    /// Notes written one under another as Hanzi, Pinyin, English: each English lies between its own note and the next note's
+    /// Hanzi, and nearer to those Hanzi than to its own. Returns which English belongs to which anchor (by its place in
+    /// `anchors`) where the page settles it: the dictionary's meaning, then the gaps, then the arrangement repeating down the
+    /// column. A line under a single note is left to the other rules.
+    private static func stackedEnglish(_ pieces: [Piece], anchors: [Int], vocabulary: StarterVocabulary) -> [(entry: Int, piece: Int)] {
+        func bounds(_ i: Int) -> CGRect { pieces[i].reading.cell.bounds }
+        /// The first piece under `i` in its column, when it is close enough to belong with it.
+        func under(_ i: Int) -> Int? {
+            let a = bounds(i)
+            let next = pieces.indices.filter { j in
+                let b = bounds(j)
+                return j != i && b.minY >= a.maxY - 1 && min(a.maxX, b.maxX) - max(a.minX, b.minX) > 0.3 * min(a.width, b.width)
+            }.min { bounds($0).minY < bounds($1).minY }
+            return next.flatMap { bounds($0).minY - a.maxY <= max(100, 2 * min(a.height, bounds($0).height)) ? $0 : nil }
+        }
+        func pinyin(under i: Int) -> Int? {
+            guard let hanzi = pieces[i].parsed.hanzi, isHanziOnly(pieces[i]), let p = under(i), pieces[p].parsed.hanzi == nil, pieces[p].parsed.english == nil,
+                  let latin = pieces[p].parsed.pinyin ?? pieces[p].parsed.ambiguousLatin, spells(hanzi, latin: latin) else { return nil }
+            return p
+        }
+        func isEnglish(_ i: Int) -> Bool { pieces[i].parsed.hanzi == nil && pieces[i].parsed.pinyin == nil }
+        var found: [(entry: Int, piece: Int)] = []
+        var waiting: [(entry: Int, piece: Int)] = []
+        for (entry, anchor) in anchors.enumerated().sorted(by: { bounds($0.element).minY < bounds($1.element).minY }) {
+            guard let p = pinyin(under: anchor), let e = under(p), isEnglish(e), let text = pieces[e].parsed.english ?? pieces[e].parsed.ambiguousLatin,
+                  let own = pieces[anchor].parsed.hanzi else { continue }
+            guard let next = under(e), let other = pieces[next].parsed.hanzi else {
+                waiting.append((entry, e))
+                continue
+            }
+            let mine = FieldResolver.isMeaning(text, of: own, vocabulary: vocabulary), theirs = FieldResolver.isMeaning(text, of: other, vocabulary: vocabulary)
+            let above = bounds(e).minY - bounds(p).maxY, below = bounds(next).minY - bounds(e).maxY
+            // Written English first (`contribution / 贡献 / gòng xiàn`), the column has English over this note's Hanzi too.
+            let englishFirst = pieces.indices.contains { i in isEnglish(i) && under(i) == anchor && !found.contains { $0.piece == i } }
+            let belongs = mine != theirs ? mine
+                : above < 0.5 * below ? true : below < 0.35 * above ? false
+                : !englishFirst && pinyin(under: next) != nil
+            if belongs { found.append((entry, e)) }
+        }
+        // With nothing close under it (the last of a column, or notes set well apart), another note in the column that is
+        // arranged the same way shows that the third line is the English.
+        let settled = found + waiting
+        return found + waiting.filter { one in
+            settled.contains { other in
+                let a = bounds(anchors[other.entry]), b = bounds(anchors[one.entry])
+                return other.entry != one.entry && min(a.maxX, b.maxX) - max(a.minX, b.minX) > 0.3 * min(a.width, b.width)
+            }
         }
     }
 
