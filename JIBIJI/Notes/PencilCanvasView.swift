@@ -344,10 +344,16 @@ final class NoteCanvasView: PKCanvasView {
         var size = CGSize(width: pageWidth * zoom, height: height)
         // The page never shrinks out from under what is on screen. A pinch leaves the view wherever the fingers took it;
         // fitting the page to its ink afterwards must not then pull the view back inside a smaller page, which is a
-        // visible jump after every zoom. Once the view moves back, the page shrinks to fit again.
+        // visible jump after every zoom. Once the view moves back, the page shrinks to fit again. It never grows either:
+        // pulled past its end (the bounce), the view shows more than the page has, and growing to match would let it be
+        // pulled further each time, without end.
         let inset = adjustedContentInset
-        if contentOffset.x > -inset.left + 0.5 { size.width = max(size.width, contentOffset.x + bounds.width - inset.right) }
-        if contentOffset.y > -inset.top + 0.5 { size.height = max(size.height, contentOffset.y + bounds.height - inset.bottom) }
+        if contentOffset.x > -inset.left + 0.5 {
+            size.width = max(size.width, min(contentSize.width, contentOffset.x + bounds.width - inset.right))
+        }
+        if contentOffset.y > -inset.top + 0.5 {
+            size.height = max(size.height, min(contentSize.height, contentOffset.y + bounds.height - inset.bottom))
+        }
         if contentSize != size, ignoringZoomState || (!isZooming && !isZoomBouncing) {
             contentSize = size
         }

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct JIBIJIApp: App {
-    @State private var notebook = NotebookModel(store: .forLaunch())
+    @State private var notebook = NotebookModel(store: .forLaunch(), defaults: .standard)
     @Environment(\.scenePhase) private var scenePhase
 
     init() { Lexicon.warmUp() }

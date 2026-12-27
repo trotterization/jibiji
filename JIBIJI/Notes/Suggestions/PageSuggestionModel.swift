@@ -196,7 +196,7 @@ extension PencilInkLineReader {
         }
         let ink = PKDrawing(strokes: strokes)
         // The engines are independent, so they read at the same time; their answers are still added in the same order.
-        async let vision = (try? await VisionInkReader.shared.lineReadings(in: ink, includeMobileModel: false)) ?? []
+        async let vision: [String]? = try? await VisionInkReader.shared.lineReadings(in: ink, includeMobileModel: false)
         #if DEBUG
         // The larger Paddle model is a separate reader (the first result of "Run Pinyin OCR by line"); it reads short
         // Pinyin better than the mobile model, so its answer counts as its own evidence. The mobile model's plain best
@@ -205,14 +205,16 @@ extension PencilInkLineReader {
         #endif
         if #available(iOS 27.0, *), let recognizer = recognizer as? PKStrokeRecognizer,
            let raw = await recognizer.recognizedText(strokeIDs: Set(strokes.map(\.id))) { add([raw], .pencilKit) }
-        add(await vision, .vision)
+        let seen = await vision
+        add(seen ?? [], .vision)
         #if DEBUG
         let (server, mobile) = await paddle
         add(server, .paddleServer)
         add(mobile, .paddle)
         #endif
-        // A read cut short by a page change is incomplete: it is not kept for the next ask.
-        if !Task.isCancelled { await EvidenceCache.shared.store(out, for: key) }
+        // A read cut short by a page change, or one where a reader failed, is incomplete: it is not kept, so asking again
+        // without touching the ink can do better.
+        if !Task.isCancelled, seen != nil { await EvidenceCache.shared.store(out, for: key) }
         return out
     }
 
@@ -441,12 +443,35 @@ final class PageSuggestionModel {
             // Keep the unreadable file untouched: never write over it.
             annotations = []
             canSave = false
-            storageProblem = "Saved suggestions couldn't be read, so new ones won't be saved on this page."
+            needsFreshStart = true
+            storageProblem = "This page's accepted suggestions couldn't be read, so new ones can't be saved. Your ink is untouched."
             Logger.notes.error("Couldn't read annotations for \(pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
     var canUndo: Bool { !undoStack.isEmpty }
+
+    /// The saved notes couldn't be read, so accepting or replacing doesn't work on this page until it is settled.
+    private(set) var needsFreshStart = false
+
+    /// Keeps the unreadable file under another name and starts this page's notes again. Only ever at the student's request.
+    func startOver() {
+        guard needsFreshStart else { return }
+        do {
+            _ = try NoteStore.setAside(store.fileURL(pageID: pageID))
+            needsFreshStart = false
+            canSave = true
+            storageProblem = nil
+        } catch {
+            storageProblem = "The unreadable file couldn't be moved: \(error.localizedDescription)"
+        }
+    }
+
+    /// The page was deleted: nothing more is written for it.
+    func close() {
+        cancelPending()
+        canSave = false
+    }
 
     // MARK: - Source changes
 

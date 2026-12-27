@@ -25,6 +25,9 @@ struct PageFlashcard: Codable, Identifiable, Equatable {
     var dedupeKey: String? = nil
     /// Set when the card came from an accepted inline correction. Optional for older files.
     var correction: CardCorrection? = nil
+    /// Identifies the ink at `sourceBounds` when the card was last matched to it, so writing elsewhere on the page leaves the
+    /// card alone. Optional: without it (older files) any change to the page counts.
+    var sourceDigest: String? = nil
 }
 
 /// Links a card to the accepted note it was built from.
@@ -57,7 +60,18 @@ final class PageFlashcards {
     private(set) var status: Status = .idle
     /// Set when the saved file couldn't be read. The file is left untouched and nothing is saved over it.
     private(set) var loadError: String?
-    private(set) var currentDigest: String?
+    /// The page as last seen. Hashed only when cards are looked at, never on the stroke callback.
+    private var sourceDrawing: PKDrawing?
+    @ObservationIgnored private var cachedDigest: String?
+    @ObservationIgnored private var cachedRegions: [CGRect: String?] = [:]
+    @ObservationIgnored private var cachedStrokeIDs: [Int: String] = [:]
+    var currentDigest: String? {
+        guard let sourceDrawing else { return nil }
+        if let cachedDigest { return cachedDigest }
+        let digest = Self.digest(of: sourceDrawing)
+        cachedDigest = digest
+        return digest
+    }
     /// Accepted notes found on the page that could not become a card (no usable English), from the last merge.
     private(set) var skippedNotes = 0
 
@@ -89,7 +103,12 @@ final class PageFlashcards {
 
     // MARK: - Derived lists
 
-    func isCurrent(_ card: PageFlashcard) -> Bool { currentDigest != nil && card.inkDigest == currentDigest }
+    /// Whether the ink the card was made from is still as it was. Writing elsewhere on the page does not matter.
+    func isCurrent(_ card: PageFlashcard) -> Bool {
+        guard sourceDrawing != nil else { return false }
+        if let source = card.sourceDigest { return source == regionDigest(card.sourceBounds) }
+        return card.inkDigest == currentDigest
+    }
     /// Drafts awaiting review, from the current ink.
     var currentDrafts: [PageFlashcard] { cards.filter { $0.status == .draft && isCurrent($0) } }
     /// Approved cards from the current ink.
@@ -99,6 +118,37 @@ final class PageFlashcards {
     var staleCount: Int { staleCards.count }
 
     // MARK: - Digest
+
+    /// Identifies the strokes that make up the writing at `bounds` now: any stroke added there, erased, moved or partly rubbed
+    /// out changes it. A stroke that only passes by, like an arrow to another note, is not part of the writing. Nil when
+    /// there is no writing there to identify.
+    private func regionDigest(_ bounds: CGRect) -> String? {
+        guard let sourceDrawing, !bounds.isEmpty else { return nil }
+        if let cached = cachedRegions[bounds] { return cached }
+        let region = bounds.insetBy(dx: -8, dy: -8)
+        let strokes = sourceDrawing.strokes
+        var ids: [String] = []
+        for (index, stroke) in strokes.enumerated() where stroke.renderBounds.intersects(region) {
+            let points = stroke.path.map { $0.location.applying(stroke.transform) }
+            guard !points.isEmpty, points.filter(region.contains).count * 4 >= points.count else { continue }
+            let id = cachedStrokeIDs[index] ?? InkSelection.identity(stroke)
+            cachedStrokeIDs[index] = id
+            ids.append(id)
+        }
+        let digest = ids.isEmpty ? nil
+            : SHA256.hash(data: Data(ids.sorted().joined(separator: ",").utf8)).map { String(format: "%02x", $0) }.joined()
+        cachedRegions[bounds] = .some(digest)
+        return digest
+    }
+
+    /// Ties a card to the ink it was just matched with. An approval stands when that ink has not changed since.
+    private func anchor(_ index: Int, to bounds: CGRect, digest: String) {
+        let unchanged = digest == currentDigest && isCurrent(cards[index])
+        if !unchanged, cards[index].status == .approved { cards[index].status = .draft }
+        cards[index].inkDigest = digest
+        cards[index].sourceBounds = bounds
+        cards[index].sourceDigest = digest == currentDigest ? regionDigest(bounds) : nil
+    }
 
     nonisolated static func digest(of drawing: PKDrawing) -> String {
         // Hash the stroke content, not `dataRepresentation()`: PencilKit's bytes carry per-instance identity,
@@ -145,7 +195,10 @@ final class PageFlashcards {
 
     /// Call when the ink changes: cancels any running read, so its result can't be applied.
     func inkChanged(_ drawing: PKDrawing) {
-        currentDigest = Self.digest(of: drawing)
+        sourceDrawing = drawing
+        cachedDigest = nil
+        cachedRegions = [:]
+        cachedStrokeIDs = [:]
         generation += 1
         task?.cancel()
         task = nil
@@ -286,7 +339,8 @@ final class PageFlashcards {
             guard let i else {
                 let card = PageFlashcard(id: UUID(), front: r.hanzi, back: back, kind: .vocabulary, sourceText: line.rawText,
                                          needsReview: false, sourceBounds: line.bounds, inkDigest: digest,
-                                         status: .draft, edited: false, dedupeKey: key, correction: correction)
+                                         status: .draft, edited: false, dedupeKey: key, correction: correction,
+                                         sourceDigest: digest == currentDigest ? regionDigest(line.bounds) : nil)
                 cards.append(card)
                 usedCards.insert(card.id)
                 added += 1
@@ -302,19 +356,14 @@ final class PageFlashcards {
                 cards[i].edited = false
                 cards[i].dedupeKey = key
                 cards[i].status = .draft
-                cards[i].inkDigest = digest
-                cards[i].sourceBounds = line.bounds
+                anchor(i, to: line.bounds, digest: digest)
                 cards[i].sourceText = line.rawText
                 cards[i].correction = correction
                 added += 1
                 continue
             }
             if cards[i].correction?.signature == correction.signature {
-                if cards[i].inkDigest != digest {
-                    if cards[i].status == .approved { cards[i].status = .draft }
-                    cards[i].inkDigest = digest
-                    cards[i].sourceBounds = line.bounds
-                }
+                anchor(i, to: line.bounds, digest: digest)
             } else if cards[i].status != .discarded {
                 // The accepted source changed: re-draft. Explicit card edits are kept, but flagged.
                 if cards[i].edited {
@@ -327,8 +376,7 @@ final class PageFlashcards {
                     cards[i].dedupeKey = key
                 }
                 cards[i].status = .draft
-                cards[i].inkDigest = digest
-                cards[i].sourceBounds = line.bounds
+                anchor(i, to: line.bounds, digest: digest)
                 cards[i].sourceText = line.rawText
             }
             cards[i].correction = correction
@@ -355,12 +403,8 @@ final class PageFlashcards {
                     cards[i].needsReview = true
                     if cards[i].status == .approved { cards[i].status = .draft }
                 }
-                if cards[i].inkDigest != digest {
-                    // Ink changed since it was approved: it must be approved again.
-                    if cards[i].status == .approved { cards[i].status = .draft }
-                    cards[i].inkDigest = digest
-                    cards[i].sourceBounds = line.bounds
-                }
+                // If its ink changed since it was approved, it must be approved again.
+                anchor(i, to: line.bounds, digest: digest)
                 cards[i].dedupeKey = key
                 continue
             }
@@ -368,7 +412,7 @@ final class PageFlashcards {
                 id: UUID(), front: draft.front, back: draft.back, kind: draft.kind,
                 sourceText: draft.sourceText, needsReview: draft.needsReview || line.needsReview,
                 sourceBounds: line.bounds, inkDigest: digest, status: .draft, edited: false,
-                dedupeKey: key
+                dedupeKey: key, sourceDigest: digest == currentDigest ? regionDigest(line.bounds) : nil
             ))
             added += 1
         }
@@ -385,16 +429,17 @@ final class PageFlashcards {
         let corrections = annotations.filter {
             $0.replacement?.isInline == true ? PageSuggestionModel.isCurrent($0, strokeIDs: present) : PageSuggestionModel.isVisible($0, in: drawing)
         }
-        guard !corrections.isEmpty else { return }
+        // The last note was removed: its card must not go on looking approved.
+        guard !corrections.isEmpty else { invalidateRemovedCorrections(activeIDs: []); return }
         merge(lines: [], digest: digest, corrections: corrections, drawing: PageSuggestionModel.readableInk(drawing, excluding: annotations))
     }
 
-    /// Approved correction-backed cards whose note is no longer on the page go back to flagged drafts,
-    /// so a removed/undone note can't be exported. Other cards are untouched.
+    /// Cards whose accepted note is no longer on the page go back to flagged drafts, so a removed or undone note can't be
+    /// exported and its card doesn't look checked. Other cards are untouched.
     func invalidateRemovedCorrections(activeIDs: Set<UUID>) {
         var changed = false
         for i in cards.indices {
-            guard let c = cards[i].correction, cards[i].status == .approved,
+            guard let c = cards[i].correction, cards[i].status == .approved || (cards[i].status == .draft && !cards[i].needsReview),
                   !activeIDs.contains(c.annotationID) else { continue }
             cards[i].status = .draft
             cards[i].needsReview = true
@@ -438,20 +483,39 @@ final class PageFlashcards {
     }
 
     static func dedupeKey(front: String, back: String, kind: FlashcardKind) -> String {
-        func norm(_ s: String) -> String {
-            s.precomposedStringWithCanonicalMapping.lowercased()
+        normalizedKey("\(kind)\u{1F}\(front)\u{1F}\(back)")
+    }
+
+    /// Punctuation does not make another card: `to know; to recognize` is the card made when English lost its marks
+    /// (`to know to recognize`), so keys saved then still match.
+    private static func normalizedKey(_ key: String) -> String {
+        key.split(separator: "\u{1F}", omittingEmptySubsequences: false).map { field in
+            String(field).precomposedStringWithCanonicalMapping.lowercased()
+                .components(separatedBy: .punctuationCharacters).joined()
                 .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        }
-        return "\(kind)\u{1F}\(norm(front))\u{1F}\(norm(back))"
+        }.joined(separator: "\u{1F}")
     }
 
     // MARK: - Review
 
+    /// Drafts of the current ink with nothing to check: approving them all is one decision.
+    var readyDrafts: [PageFlashcard] { currentDrafts.filter { !$0.needsReview && Self.isComplete(front: $0.front, back: $0.back) } }
+
+    func approveReady() {
+        let ready = Set(readyDrafts.map(\.id))
+        guard !ready.isEmpty else { return }
+        for i in cards.indices where ready.contains(cards[i].id) { cards[i].status = .approved }
+        save()
+    }
+
+    /// A card needs something on both sides.
+    static func isComplete(front: String, back: String) -> Bool {
+        [front, back].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     /// Blank front or back is declined; the card is left unchanged.
     func edit(_ id: UUID, front: String, back: String) {
-        guard let i = cards.firstIndex(where: { $0.id == id }),
-              !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let i = cards.firstIndex(where: { $0.id == id }), Self.isComplete(front: front, back: back) else { return }
         cards[i].front = front
         cards[i].back = back
         cards[i].edited = true
@@ -463,8 +527,7 @@ final class PageFlashcards {
     func approve(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }), isCurrent(cards[i]) else { return }
         let card = cards[i]
-        guard !card.front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !card.back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard Self.isComplete(front: card.front, back: card.back) else { return }
         cards[i].status = .approved
         cards[i].needsReview = false
         save()
@@ -491,8 +554,19 @@ final class PageFlashcards {
 
     var quizletData: Data { Data(quizletExport.utf8) }
 
+    /// The same word noted twice on a page is one row.
     static func quizletText(for cards: [PageFlashcard]) -> String {
-        cards.map { "\(sanitize($0.front))\t\(sanitize($0.back))" }.joined(separator: "\n")
+        var seen = Set<String>()
+        return cards.map { "\(sanitize($0.front))\t\(sanitize($0.back))" }.filter { seen.insert($0).inserted }.joined(separator: "\n")
+    }
+
+    /// A file name from the page's title: `Lesson 5: 复习` → `Lesson 5 复习 cards`.
+    static func exportName(title: String) -> String {
+        let unsafe = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
+        let clean = title.components(separatedBy: unsafe).joined(separator: " ")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return clean.isEmpty ? "Cards" : "\(clean.prefix(60)) cards"
     }
 
     static func sanitize(_ field: String) -> String {
@@ -533,7 +607,7 @@ final class PageFlashcards {
             // Migrate older files: derive the key from what was stored.
             cards = file.cards.map { c in
                 var c = c
-                if c.dedupeKey == nil { c.dedupeKey = Self.dedupeKey(front: c.front, back: c.back, kind: c.kind) }
+                c.dedupeKey = c.dedupeKey.map(Self.normalizedKey) ?? Self.dedupeKey(front: c.front, back: c.back, kind: c.kind)
                 return c
             }
         } catch {
@@ -545,6 +619,28 @@ final class PageFlashcards {
         canSave = false
         loadError = "Saved flashcards (\(fileURL.lastPathComponent)) couldn't be read, so changes won't be saved. The file is untouched."
         status = .message(loadError ?? "")
+    }
+
+    /// Keeps the unreadable file under another name and starts this page's cards again. Only ever at the student's request.
+    func startOver() {
+        guard loadError != nil else { return }
+        do {
+            _ = try NoteStore.setAside(fileURL)
+            loadError = nil
+            canSave = true
+            status = .idle
+            save()
+        } catch {
+            status = .message("The unreadable file couldn't be moved: \(error.localizedDescription)")
+        }
+    }
+
+    /// The page was deleted: nothing more is written for it.
+    func close() {
+        generation += 1
+        task?.cancel()
+        task = nil
+        canSave = false
     }
 
     private func save() {

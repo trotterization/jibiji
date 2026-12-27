@@ -18,25 +18,43 @@ final class NotebookModel {
 
     private(set) var pageIDs: [String] = []
     private(set) var loadState: LoadState = .ready
-    private(set) var currentPageID = NotePageModel.firstPageID
+    private(set) var currentPageID = NotePageModel.firstPageID {
+        didSet { if currentPageID != oldValue { defaults?.set(currentPageID, forKey: openPageKey) } }
+    }
     /// A message to show once, e.g. that a page couldn't be saved while switching.
     var alert: String?
     /// Names, colors, pins, and folders, for the home page.
     private(set) var library = NotebookLibrary()
     /// False when library.json exists but can't be read: it is then never overwritten.
     @ObservationIgnored private var canSaveLibrary = true
+    /// Why page names and folders can't be used, while their file can't be read.
+    private(set) var libraryProblem: String?
+    /// Whether the problem can be settled by starting the names and folders again (not when a newer app wrote them).
+    private(set) var canStartLibraryOver = false
+    /// Whether the page list can be made again from the page files.
+    private(set) var canRebuildPageList = false
+    /// Pages that were deleted and can be put back, the latest first.
+    private(set) var deletedPages: [NoteStore.TrashedPage] = []
 
     @ObservationIgnored private let store: NoteStore
     @ObservationIgnored private let autosaveDelay: Duration
     @ObservationIgnored private var models: [String: NotePageModel] = [:]
+    /// Where the open page is remembered between launches; nil forgets it.
+    @ObservationIgnored private let defaults: UserDefaults?
+    private var openPageKey: String { "notebook.openPage.\(store.directory.lastPathComponent)" }
 
     /// A disposable Debug-only notebook for UI tests.
     var usesTestNotebook: Bool { store.isTestNotebook }
 
-    init(store: NoteStore, autosaveDelay: Duration = .milliseconds(700)) {
+    /// With `defaults`, the notebook opens on the page that was open last.
+    init(store: NoteStore, autosaveDelay: Duration = .milliseconds(700), defaults: UserDefaults? = nil) {
         self.store = store
         self.autosaveDelay = autosaveDelay
+        self.defaults = defaults
+        // Read before the page list is: a notebook without page 1 opens another page first, which is then remembered.
+        let last = defaults?.string(forKey: openPageKey)
         reload()
+        if case .ready = loadState, let last, pageIDs.contains(last) { currentPageID = last }
     }
 
     /// Reads the page list again (also the retry after a failure). Keeps pages already open.
@@ -45,13 +63,28 @@ final class NotebookModel {
             let ids = try store.loadPageIDs()
             pageIDs = ids
             loadState = .ready
+            canRebuildPageList = false
             if !ids.contains(currentPageID) { currentPageID = ids[0] }
             loadLibrary()
+            deletedPages = store.trashedPages()
         } catch {
             pageIDs = []
+            if case NoteStoreError.unreadablePageIndex = error { canRebuildPageList = true } else { canRebuildPageList = false }
             loadState = .failed(error.localizedDescription)
             Logger.notes.error("Couldn't read page list: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Makes the page list again from the page files. The unreadable list is kept under another name.
+    func rebuildPageList() {
+        guard canRebuildPageList else { return }
+        do {
+            try store.rebuildPageIndex()
+        } catch {
+            alert = "The page list couldn't be rebuilt: \(error.localizedDescription)"
+            Logger.notes.error("Couldn't rebuild page list: \(error.localizedDescription, privacy: .public)")
+        }
+        reload()
     }
 
     /// The open page, or `nil` while the page list can't be read.
@@ -76,9 +109,11 @@ final class NotebookModel {
     }
 
     /// Adds a blank page after the last one and opens it. The page order is written first, so a page
-    /// that fails to be recorded is never shown; the current page is left as it was.
-    func createPage() {
-        guard case .ready = loadState else { return }
+    /// that fails to be recorded is never shown; the current page is left as it was. Returns the new page, or nil if there
+    /// is none.
+    @discardableResult
+    func createPage() -> String? {
+        guard case .ready = loadState else { return nil }
         flushCurrentPage()
         let newID = store.nextPageID(after: pageIDs)
         do {
@@ -86,10 +121,71 @@ final class NotebookModel {
         } catch {
             alert = "Couldn't add a page: \(error.localizedDescription)"
             Logger.notes.error("Couldn't add page: \(error.localizedDescription, privacy: .public)")
-            return
+            return nil
         }
         pageIDs.append(newID)
         currentPageID = newID
+        return newID
+    }
+
+    /// Takes a page out of the notebook. Its files are moved to the notebook's trash, not erased, so it can be put back.
+    /// Deleting the only page leaves a new blank one.
+    func deletePage(_ pageID: String) {
+        guard case .ready = loadState, let position = pageIDs.firstIndex(of: pageID) else { return }
+        let name = title(for: pageID)
+        if let open = models[pageID] {
+            open.saveIfNeeded()
+            guard !open.hasPendingChanges else {
+                alert = "\(name) wasn't deleted: its latest writing couldn't be saved first."
+                return
+            }
+        }
+        var remaining = pageIDs.filter { $0 != pageID }
+        if remaining.isEmpty { remaining = [store.nextPageID(after: pageIDs)] }
+        let page = NoteStore.TrashedPage(pageID: pageID, title: name, position: position, info: library.pages[pageID], deletedAt: .now)
+        do {
+            // The list first: if moving the files then fails, the old list is put back and nothing has changed.
+            try store.savePageIDs(remaining)
+            do { try store.trash(page) } catch {
+                try? store.savePageIDs(pageIDs)
+                throw error
+            }
+        } catch {
+            alert = "Couldn't delete \(name): \(error.localizedDescription)"
+            Logger.notes.error("Couldn't delete \(pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        models[pageID]?.close()
+        models[pageID] = nil
+        pageIDs = remaining
+        if currentPageID == pageID { currentPageID = remaining[min(position, remaining.count - 1)] }
+        if canSaveLibrary, library.pages[pageID] != nil { updateLibrary { $0.pages[pageID] = nil } }
+        deletedPages = store.trashedPages()
+    }
+
+    /// Puts a deleted page back in its place, with its name, color and folder.
+    func restorePage(_ pageID: String) {
+        guard case .ready = loadState, !pageIDs.contains(pageID),
+              let page = deletedPages.first(where: { $0.pageID == pageID }) else { return }
+        var restored = pageIDs
+        restored.insert(pageID, at: min(max(page.position, 0), restored.count))
+        do {
+            try store.untrash(pageID)
+            do { try store.savePageIDs(restored) } catch {
+                try? store.trash(page)
+                throw error
+            }
+        } catch {
+            alert = "Couldn't put back \(page.title): \(error.localizedDescription)"
+            deletedPages = store.trashedPages()
+            return
+        }
+        pageIDs = restored
+        if canSaveLibrary, var info = page.info {
+            if let folder = info.folder, !library.folders.contains(folder) { info.folder = nil }
+            updateLibrary { $0.pages[pageID] = info.isEmpty ? nil : info }
+        }
+        deletedPages = store.trashedPages()
     }
 
     // MARK: - Home
@@ -188,11 +284,26 @@ final class NotebookModel {
         do {
             library = try store.loadLibrary()
             canSaveLibrary = true
+            libraryProblem = nil
+            canStartLibraryOver = false
         } catch {
             library = NotebookLibrary()
             canSaveLibrary = false
+            libraryProblem = error.localizedDescription
+            if case NoteStoreError.unreadableLibrary = error { canStartLibraryOver = true } else { canStartLibraryOver = false }
             Logger.notes.error("Couldn't read library: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Keeps the unreadable names-and-folders file under another name and starts them again.
+    func startLibraryOver() {
+        guard canStartLibraryOver else { return }
+        do {
+            _ = try NoteStore.setAside(store.libraryURL)
+        } catch {
+            alert = "The unreadable file couldn't be moved: \(error.localizedDescription)"
+        }
+        loadLibrary()
     }
 
     private func updatePage(_ pageID: String, _ change: (inout NotebookLibrary.PageInfo) -> Void) {
@@ -220,16 +331,25 @@ final class NotebookModel {
         }
     }
 
-    /// Saves every page with pending ink (autosave timers, backgrounding).
+    /// Saves every page with pending ink (autosave timers, backgrounding). Says so when one can't be saved.
     func saveAll() {
         for model in models.values { model.saveIfNeeded() }
+        let failed = pageIDs.filter { models[$0]?.hasPendingChanges == true }
+        guard !failed.isEmpty else { return }
+        reportUnsaved(failed)
+    }
+
+    private func reportUnsaved(_ ids: [String]) {
+        alert = "\(ids.map(title(for:)).joined(separator: ", ")) couldn't be saved. Your writing is kept and will be saved again when possible."
+        // Said here, so the page doesn't say it too.
+        for id in ids { models[id]?.notice = nil }
     }
 
     private func flushCurrentPage() {
         guard let page = models[currentPageID] else { return }
         page.saveIfNeeded()
         if case .failed = page.state {
-            alert = "\(title(for: page.pageID)) couldn't be saved. Your writing is kept and will be saved again when possible."
+            reportUnsaved([page.pageID])
         }
     }
 

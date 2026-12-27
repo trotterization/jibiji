@@ -304,6 +304,24 @@ struct CanvasTests {
         withExtendedLifetime(z) {}
     }
 
+    /// The page is laid out again on every scroll. Pulled past its end, it must not grow by the pull, or it never ends.
+    @Test(arguments: [1.0, 2.0])
+    func pullingPastTheEndDoesNotMakeThePageLonger(zoom: Double) throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大人十", origin: CGPoint(x: 100, y: 1500)))
+        z.canvas.setZoomScale(CGFloat(zoom), animated: false)
+        z.canvas.fitContentToInk()
+        let fitted = z.canvas.contentSize
+        let inset = z.canvas.adjustedContentInset
+        for _ in 0..<5 {
+            z.canvas.contentOffset = CGPoint(x: z.canvas.contentSize.width - z.canvas.bounds.width + inset.right + 80,
+                                             y: z.canvas.contentSize.height - z.canvas.bounds.height + inset.bottom + 120)
+            z.canvas.fitContentToInk()
+        }
+        #expect(abs(z.canvas.contentSize.width - fitted.width) < 1 && abs(z.canvas.contentSize.height - fitted.height) < 1,
+                "grew from \(fitted) to \(z.canvas.contentSize)")
+        withExtendedLifetime(z) {}
+    }
+
     @Test func switchingPagesResetsTheControllersViewport() throws {
         let one = try zoomable()
         one.canvas.setZoomScale(2, animated: false)

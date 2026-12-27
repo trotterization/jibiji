@@ -18,7 +18,7 @@ final class NotePageModel {
         case cannotOpen(String)
     }
 
-    static let firstPageID = "page-1"
+    nonisolated static let firstPageID = "page-1"
 
     let pageID: String
     private(set) var drawing: PKDrawing
@@ -38,11 +38,16 @@ final class NotePageModel {
     @ObservationIgnored private var hasUnsavedChanges = false
     /// Ink not written to disk yet.
     var hasPendingChanges: Bool { hasUnsavedChanges }
+    /// How long to wait before saving is tried again after it failed; doubles up to a minute.
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var isClosed = false
 
     init(
         pageID: String,
         store: NoteStore,
         autosaveDelay: Duration = .milliseconds(700),
+        retryDelay: Duration = .seconds(5),
         lineReader: (any InkLineReader)? = nil
     ) {
         let suggestionReader: any InkLineReader
@@ -75,6 +80,7 @@ final class NotePageModel {
         flashcards.usesDictionary = lineReader == nil
         self.store = store
         self.autosaveDelay = autosaveDelay
+        self.retryDelay = retryDelay
         let opened = Self.open(pageID: pageID, from: store)
         drawing = opened.drawing
         state = opened.state
@@ -114,7 +120,7 @@ final class NotePageModel {
 
     /// Called by the canvas after every stroke, erase, undo, or redo.
     func drawingDidChange(_ newDrawing: PKDrawing) {
-        guard isEditable else { return }
+        guard isEditable, !isClosed else { return }
         drawing = newDrawing
         suggestions.sourceDidChange()
         flashcards.inkChanged(newDrawing)
@@ -265,26 +271,42 @@ final class NotePageModel {
     func saveIfNeeded() {
         autosaveTask?.cancel()
         autosaveTask = nil
-        guard hasUnsavedChanges, isEditable else { return }
+        guard hasUnsavedChanges, isEditable, !isClosed else { return }
 
         let clock = ContinuousClock()
         let start = clock.now
         do {
             try store.save(drawing, pageID: pageID)
             hasUnsavedChanges = false
+            failures = 0
             state = .saved
             let elapsed = start.duration(to: clock.now)
             Logger.notes.notice("Saved \(self.pageID, privacy: .public): \(self.strokeCount) strokes in \(elapsed, privacy: .public)")
         } catch {
-            // Keep the changes marked unsaved so the next stroke or backgrounding retries.
+            // Keep the changes marked unsaved, and keep trying: the student may write nothing more on this page.
             state = .failed(error.localizedDescription)
+            failures += 1
+            if failures == 1 {
+                notice = "This page couldn't be saved (\(error.localizedDescription)). Your writing is still here, and saving will be tried again. Keep the app open until the page says Saved."
+            }
+            scheduleSave(after: min(retryDelay * (1 << min(failures - 1, 6)), .seconds(60)))
             Logger.notes.error("Couldn't save \(self.pageID, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    private func scheduleAutosave() {
+    /// The page was deleted: nothing more is written for it.
+    func close() {
+        isClosed = true
         autosaveTask?.cancel()
-        let delay = autosaveDelay
+        autosaveTask = nil
+        suggestions.close()
+        flashcards.close()
+    }
+
+    private func scheduleAutosave() { scheduleSave(after: autosaveDelay) }
+
+    private func scheduleSave(after delay: Duration) {
+        autosaveTask?.cancel()
         autosaveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
