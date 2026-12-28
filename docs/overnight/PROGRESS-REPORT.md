@@ -5,11 +5,49 @@ Final report, 11:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG
 ## Where it stands
 
 - All work is on branch `claude/sharp-newton-9n1lcu`, on top of main `923ba14`. Main and the teammates' branches are untouched.
-- **Not on GitHub.** Every push is refused (403): the Claude GitHub App has no access to this repository.
-  The commits are in `jibiji-overnight.bundle`, sent in the chat. From a clone of the repository, get the branch with
-  `git fetch path/to/jibiji-overnight.bundle claude/sharp-newton-9n1lcu:claude/sharp-newton-9n1lcu`.
-- **Not built in Xcode.** There is no Mac here. The logic tests pass on Linux and the changed screens pass a type check against
-  stand-in declarations. That does not show that the app builds, looks right, or works on an iPad.
+- **On GitHub** as branch `claude/sharp-newton-9n1lcu`. No pull request is open; none should be opened or merged to main
+  without the team's say.
+- **Built in Xcode** on 2026-12-28 (Xcode 27.3, iOS 27.2 Simulator, iPadOS 27.2.1 iPad). It built with no compile errors.
+  Results below, Simulator and iPad separately.
+
+## Checked on 2026-12-28 (Xcode)
+
+### Simulator (iPad Air 11-inch (M4), iOS 27.2)
+
+- **Logic and canvas tests (JIBIJITests):** 443 + 38 pass, none known to fail. The run before today's fixes had 439 passed and 1 "known issue"; see the
+  fixes below. Four tests are skipped by design: they replay private iPad pages or dump the dictionary, and run only when
+  asked for.
+- **UI tests (JIBIJIUITests):** 10 tests. In the final full run, 9 passed and 1 was skipped by design (it runs only on an iPad).
+  - The Paddle reader test passes once the reading models are installed (`scripts/setup-paddle-models.sh`). Without them
+    it now skips with that message instead of failing.
+  - **Still flaky:** `NotePageUITests.testInkIsSavedAndReopenedAfterRelaunch`. Strokes drawn with a finger are saved, but
+    sometimes they are not drawn on screen. With the committed code it failed 1 run in 5. With the dotted paper turned off it
+    failed 3 in 5, so the paper is not the cause. Main (`923ba14`, before the overnight work) failed 3 in 5 the same way, so this branch didn't cause it. When it fails, only
+    the end of the last stroke shows: the Simulator's PencilKit didn't draw the finished strokes. Ink shows normally on
+    the iPad. Not fixed. Next step: try it on another Simulator runtime, and see whether a scroll redraws the ink.
+- **Fixed today:**
+  - The Simulator lists no Chinese for Apple's handwriting reader. This is an Apple limit, and the app does not depend
+    on it, since Chinese is read by Vision and Paddle. It was recorded as a "known issue" on every run. It is now an
+    expectation per platform: the Simulator must list none and the iPad must list Chinese.
+  - An ink search test failed about 2 runs in 3, because the search could run before the reader had read the ink. The search
+    now waits for the reading.
+  - The Paddle UI test checked for missing models only after scrolling, so it failed instead of skipping.
+
+### iPad (iPad Air 11-inch (M4), iPadOS 27.2.1)
+
+- Installed from Xcode and used by the student.
+- **Zoom:** a pinch now leaves the page where the fingers put it. Before, zoomed out, it slid back to the top-left
+  corner. Confirmed by the student. The iPad's trace shows the view unchanged after every pinch.
+- **`hao xiang`** (written without 好): Suggest offered 好像 hǎoxiàng "to seem like; to look like", and Replace wrote it
+  correctly. The card was not made yet, so the first objective is still open. It is item 48 on the new test page.
+- Items 3 to 7 of the list below have not been checked on the iPad yet.
+- **Found by the test page's answers:** when a meaning is left out, the app fills in the dictionary's first sense, which
+  is sometimes not the one a learner means. 给 gěi gets "to; for", 太 tài "highest; greatest", 爱好 àihào "to like…"
+  rather than "hobby", and 西安 gets no meaning (the dictionary only points to 西安市). Not changed yet. A change to which
+  sense is picked affects many cards, so check it with the dictionary dump (`LexiconDumpTests`) first.
+- **New:** a one-page test list (`docs/testing/test-page.md`, 86 items) replaces the five-page sheet. Once it is written, it
+  is pulled once and replayed on the Mac after each change. Each item can also be replayed with a part left out. Its answers
+  are checked against the app's dictionary (`TestPageTests`).
 
 ## What is different in the app
 
@@ -41,7 +79,7 @@ page from the Pages menu, and opening on the last page.
 
 ## To check in Xcode and on the iPad
 
-1. Build, then run both test targets. Expect to fix small compile errors in the screens, if any.
+1. ~~Build, then run both test targets.~~ Done 2026-12-28: no compile errors; results above.
 2. Write `好 hǎo xiang`, ask for a suggestion, accept 像, make the card. This is still the first objective, and still not done.
 3. Pull a page past its end several times: it must not get longer.
 4. Delete a page, put it back, force-quit, reopen.
@@ -74,3 +112,4 @@ page from the Pages menu, and opening on the last page.
 - Spoken tone changes (bú shì, yí ge) are marked as wrong tones, because the dictionary writes bù shì and yī ge. Accept both?
 - Deleted pages are kept forever. Should they be cleared after some time?
 - Open a draft pull request from this branch? None was opened.
+- PR #34 (the dotted paper) is on this branch. Its paper is not what hides finger-drawn ink in the Simulator UI test (see above).

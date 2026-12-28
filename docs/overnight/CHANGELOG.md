@@ -9,7 +9,7 @@ Branch `claude/sharp-newton-9n1lcu`, from main `923ba14`. Newest last. "Linux te
   Three merges conflicted, only in test files where both sides added tests; both sides were kept. The teammates' branches
   and PRs are untouched.
 - **Linux logic tests** (`scripts/linux-tests`). Combined branch: 305 tests passed, 1 skipped by name (the stand-in glyph tracer).
-- **Simulator CI** (`.github/workflows/ios.yml`): builds and tests on an iPad Air Simulator with Xcode 27.2. Not run yet.
+- **Simulator CI** (`.github/workflows/ios.yml`) was left out of the branch. It is not there, and there is no Simulator CI yet.
 
 ## Suggestions and cards on correct notes (backlog 2, 3, 4, 5, 12)
 
@@ -192,3 +192,22 @@ Two columns of correct notes on a page, read perfectly:
 - `好 hǎo xiang` already gave 像 when written on one line. **With the Pinyin under or over 好** it became two notes and two suggestions,
   "good" and "to seem like". It is now one note with one suggestion, also in lists, stacked pages and two columns.
 - Checked: 6 more test cases; Linux tests 378 + 38 passed; the page checks above are unchanged. No Simulator or iPad run.
+
+## In Xcode (2026-12-28)
+
+Built with Xcode 27.3 with no compile errors, then tested on an iOS 27.2 Simulator and on the iPad (iPadOS 27.2.1).
+
+- **A pinch leaves the page where the fingers put it.** Zoomed out, the page used to slide back to the top-left corner when the
+  fingers lifted. Room is now added around the page while zooming, so the view's place stays valid. Panning back toward the
+  page takes the room away, and a pan alone never adds any. Checked: 2 new tests in `CanvasTests`; on the iPad, confirmed
+  by the student and by the trace.
+- **The Simulator's missing Chinese is an expectation, not a known issue.** Apple's handwriting reader lists no Chinese in
+  the Simulator, and the app does not depend on it. The test now expects none in the Simulator and Chinese on the iPad.
+- **Ink search waits for the reading.** A search straight after new ink could run before the reader had read it, and found
+  nothing (about 2 runs in 3 in the Simulator).
+- **The Paddle UI test skips when the models are missing**, instead of failing after scrolling.
+- **One-page test list** (`docs/testing/test-page.md`, `JIBIJITests/TestPageTests.swift`): 86 items chosen to break things,
+  each with the answer for every part, checked against the app's dictionary. `TEST_RUNNER_JIBIJI_SHEET=page` scores a pulled
+  copy. Plans: the GoodNotes-style page ideas (`docs/product/plans.md`).
+- **Still flaky in the Simulator:** finger-drawn ink sometimes isn't drawn on screen in `testInkIsSavedAndReopenedAfterRelaunch`,
+  though it is saved. Main fails the same way (3 runs in 5), and the dotted paper is not the cause (see the progress report).
