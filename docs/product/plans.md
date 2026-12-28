@@ -62,6 +62,16 @@ kind should be easy to study on their own.
 Make the notebook feel more like GoodNotes, starting with its eraser: a round eraser you move over the page that erases
 whole strokes it touches (stroke erase with a circle cursor), rather than PencilKit's default.
 
+Added 2026-12-28:
+
+- **Two kinds of page.** An endless page that keeps going as you write, and a page of fixed length, like a sheet of
+  paper. You choose when you make the page.
+- **Zoom and pan freely.** The page stays wherever you leave it after a pinch, at any zoom. Zoomed out, it must not
+  slide back to the top-left corner. (This one is a fix to today's zoom and is being done now.)
+- **Paper that looks like paper.** Plain, calm paper close to GoodNotes' look, in the app's own artwork.
+- **Choose the lines.** Blank, dotted, lined or squared, set per page.
+- **Dark theme.** Later.
+
 ## Testing
 
 - The test sheet is `docs/testing/test-sheet.md`.
@@ -69,3 +79,7 @@ whole strokes it touches (stroke erase with a circle cursor), rather than Pencil
   - Page 4 also covers the note styles above and the card types (idiom, grammar, Classical Chinese, components, links),
     checked by reading the cards the page produces. Page 5 holds the cases most likely to break.
 - Speed is read from the iPad trace: time per line for Suggest and for Generate.
+- **One dense test page, written once** (added 2026-12-28). Words chosen to cover what breaks, not easy basics, written on
+  one long page. Pulled off the iPad once, it is replayed on the Mac after every change, with the iPad's own readings
+  recorded at the time, so most work can be checked without the iPad. The iPad is still needed for how writing feels,
+  screen changes, and new kinds of writing.
