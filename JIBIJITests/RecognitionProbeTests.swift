@@ -15,11 +15,15 @@ struct RecognitionProbeTests {
         #expect(report.availability == .available)
         #expect(report.recognitionVersion != nil)
         #expect(report.supportedLanguages.contains { $0.hasPrefix("en") })
-        // M0 finding: the iOS 27.2 Simulator lists 20 Latin-script languages and no Chinese.
-        // If this starts passing (e.g. on a physical iPad or a newer OS), update the M0 record.
-        withKnownIssue("PKStrokeRecognizer lists no Chinese language on iOS 27.2 (Simulator)") {
-            #expect(report.supportsSimplifiedChinese)
-        }
+        #if targetEnvironment(simulator)
+        // M0 finding: Apple's Simulator lists only Latin-script languages for handwriting, no Chinese. Nothing in the app
+        // depends on it: Chinese is read by Vision and Paddle as well, on every device. If the Simulator gains Chinese,
+        // this fails on purpose: update the M0 record and expect Chinese here too.
+        #expect(!report.supportsSimplifiedChinese, "the Simulator now lists Chinese: update the M0 record")
+        #else
+        // On the iPad, Apple's reader is one of the readers of Chinese ink.
+        #expect(report.supportsSimplifiedChinese, "this iPad lists no Chinese for handwriting: \(report.supportedLanguages)")
+        #endif
     }
 
     @available(iOS 27.0, *)

@@ -288,6 +288,9 @@ enum RecognitionProbe {
     static func search(_ query: String, in drawing: PKDrawing) async -> [InkSearchMatch] {
         let recognizer = PKStrokeRecognizer(preferredLanguages: preferredLanguages)
         await recognizer.updateDrawing(drawing)
+        // A search straight after `updateDrawing` can run before the recognizer has read the ink, and then finds
+        // nothing (about 2 runs in 3 in the Simulator). Reading the text first waits until the ink is read.
+        _ = await recognizer.recognizedText()
         return await recognizer.inkSearchMatches(for: query)
     }
 }
