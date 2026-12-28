@@ -179,11 +179,13 @@ struct PencilCanvasView: UIViewRepresentable {
         weak var controller: CanvasController?
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            (scrollView as? NoteCanvasView)?.keepRoomForView(growing: false)
             (scrollView as? NoteCanvasView)?.updatePaper()
             controller?.viewportDidChange(of: scrollView)
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? NoteCanvasView)?.keepRoomForView(growing: true)
             (scrollView as? NoteCanvasView)?.updatePaper()
             controller?.viewportDidChange(of: scrollView)
         }
@@ -193,9 +195,15 @@ struct PencilCanvasView: UIViewRepresentable {
             #if DEBUG
             let before = scrollView.contentOffset
             #endif
-            (scrollView as? NoteCanvasView)?.fitContentToInk(ignoringZoomState: true)
+            if let canvas = scrollView as? NoteCanvasView {
+                // The view stays exactly where the pinch left it, even if fitting the page to its ink moved it.
+                let kept = canvas.contentOffset
+                canvas.fitContentToInk(ignoringZoomState: true)
+                if canvas.contentOffset != kept { canvas.contentOffset = kept }
+                canvas.keepRoomForView(growing: true)
+            }
             #if DEBUG
-            DebugTrace.log("zoom ended scale=\(scale) offset=\(before) -> \(scrollView.contentOffset) content=\(scrollView.contentSize)")
+            DebugTrace.log("zoom ended scale=\(scale) offset=\(before) -> \(scrollView.contentOffset) content=\(scrollView.contentSize) room=\((scrollView as? NoteCanvasView)?.roomForView ?? .zero)")
             #endif
         }
 
@@ -297,15 +305,53 @@ final class NoteCanvasView: PKCanvasView {
     /// UIKit already adds the safe area (the status bar) on top of `contentInset`, so only the
     /// rest is set here. A page that was scrolled to the top stays at the top.
     private func applyTopInset() {
-        let wasAtTop = contentOffset.y <= -adjustedContentInset.top + 0.5
+        let wasAtTop = contentOffset.y <= -pageInset.top + 0.5
         let inset = max(0, topInset - safeAreaInsets.top)
-        guard contentInset.top != inset else { return }
-        contentInset.top = inset
+        guard contentInset.top != inset + roomForView.top else { return }
+        contentInset.top = inset + roomForView.top
         verticalScrollIndicatorInsets.top = inset
         if wasAtTop {
-            contentOffset.y = -adjustedContentInset.top
+            contentOffset.y = -pageInset.top
         }
         fitContentToInk()
+    }
+
+    /// Room added around the page so the view can stay wherever a pinch left it. A pinch moves the page with the
+    /// fingers, past its edges too; at the end of the pinch UIKit would slide a page left past an edge back into place
+    /// (zoomed out, back to the top-left corner). With this room, any place a pinch leaves the view is a place it may
+    /// stay. Panning back toward the page takes the room away again, so a pan alone never leaves the page.
+    private(set) var roomForView = UIEdgeInsets.zero
+
+    /// The insets of the page itself, without ``roomForView``.
+    var pageInset: UIEdgeInsets {
+        let all = adjustedContentInset
+        return UIEdgeInsets(top: all.top - roomForView.top, left: all.left - roomForView.left,
+                            bottom: all.bottom - roomForView.bottom, right: all.right - roomForView.right)
+    }
+
+    /// Sets ``roomForView`` to what the view needs where it is now. While zooming the room follows the view; on a
+    /// pan it can only shrink.
+    func keepRoomForView(growing: Bool) {
+        guard !bounds.isEmpty else { return }
+        let page = pageInset
+        let minX = -page.left, minY = -page.top
+        let maxX = max(minX, contentSize.width - bounds.width + page.right)
+        let maxY = max(minY, contentSize.height - bounds.height + page.bottom)
+        let offset = contentOffset
+        var needed = UIEdgeInsets(top: max(0, minY - offset.y).rounded(.up), left: max(0, minX - offset.x).rounded(.up),
+                                  bottom: max(0, offset.y - maxY).rounded(.up), right: max(0, offset.x - maxX).rounded(.up))
+        if !growing {
+            needed = UIEdgeInsets(top: min(needed.top, roomForView.top), left: min(needed.left, roomForView.left),
+                                  bottom: min(needed.bottom, roomForView.bottom), right: min(needed.right, roomForView.right))
+        }
+        guard needed != roomForView else { return }
+        let base = UIEdgeInsets(top: contentInset.top - roomForView.top, left: contentInset.left - roomForView.left,
+                                bottom: contentInset.bottom - roomForView.bottom, right: contentInset.right - roomForView.right)
+        roomForView = needed
+        contentInset = UIEdgeInsets(top: base.top + needed.top, left: base.left + needed.left,
+                                    bottom: base.bottom + needed.bottom, right: base.right + needed.right)
+        // Setting the inset must not move the view.
+        if contentOffset != offset { contentOffset = offset }
     }
 
     /// Lowest page y used by suggestion/accepted-note chips (0 when none).
@@ -328,7 +374,7 @@ final class NoteCanvasView: PKCanvasView {
         // view's contentSize is in screen units (page units times the zoom). The tool-bar clearance is a
         // fixed distance on screen, so it is added after scaling.
         let zoom = max(zoomScale, 0.01)
-        let page = bounds.inset(by: adjustedContentInset).size
+        let page = bounds.inset(by: pageInset).size
         // Zoomed out, the page grows to fill the screen: PencilKit only takes ink inside the content, and outside it the
         // paper's dots would be drawn at another scale (a visible seam where the zoom-1 page ended).
         var pageWidth = page.width / min(zoom, 1)
@@ -347,7 +393,7 @@ final class NoteCanvasView: PKCanvasView {
         // visible jump after every zoom. Once the view moves back, the page shrinks to fit again. It never grows either:
         // pulled past its end (the bounce), the view shows more than the page has, and growing to match would let it be
         // pulled further each time, without end.
-        let inset = adjustedContentInset
+        let inset = pageInset
         if contentOffset.x > -inset.left + 0.5 {
             size.width = max(size.width, min(contentSize.width, contentOffset.x + bounds.width - inset.right))
         }

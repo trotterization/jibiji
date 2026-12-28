@@ -304,6 +304,50 @@ struct CanvasTests {
         withExtendedLifetime(z) {}
     }
 
+    /// iPad: zoomed out, a pinch that left the page away from the top-left corner slid it back there when the pinch
+    /// ended. The page now keeps wherever the pinch left it, past any edge, and panning back takes that room away.
+    @Test(arguments: [(0.5, -300.0, -280.0), (0.8, -40.0, 200.0), (1.5, 500.0, -120.0)])
+    func aPinchLeavesThePageWhereverTheFingersPutIt(zoom: Double, x: Double, y: Double) throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大人十", origin: CGPoint(x: 100, y: 300)))
+        let unzoomed = z.canvas.adjustedContentInset
+        z.canvas.setZoomScale(CGFloat(zoom), animated: false)
+        z.canvas.fitContentToInk()
+        // UIKit adds the safe area to an axis only once the page scrolls along it, so the zoom can change the insets.
+        let inset = z.canvas.adjustedContentInset
+        // Where the fingers took the page, measured from its top-left resting place.
+        let pinched = CGPoint(x: -inset.left + x, y: -inset.top + y)
+        z.canvas.contentOffset = pinched
+        z.coordinator.scrollViewDidZoom(z.canvas)
+        z.coordinator.scrollViewDidEndZooming(z.canvas, with: nil, atScale: CGFloat(zoom))
+        z.canvas.layoutIfNeeded()
+        #expect(abs(z.canvas.contentOffset.x - pinched.x) < 0.5 && abs(z.canvas.contentOffset.y - pinched.y) < 0.5,
+                "moved from \(pinched) to \(z.canvas.contentOffset)")
+        // UIKit keeps a view inside its scrollable area: the place the pinch left must be inside it.
+        let all = z.canvas.adjustedContentInset
+        #expect(pinched.x >= -all.left - 0.5 && pinched.y >= -all.top - 0.5)
+        #expect(pinched.x <= max(-all.left, z.canvas.contentSize.width - z.canvas.bounds.width + all.right) + 0.5)
+        #expect(pinched.y <= max(-all.top, z.canvas.contentSize.height - z.canvas.bounds.height + all.bottom) + 0.5)
+        // The page's own insets are unchanged; the room is only around it.
+        #expect(z.canvas.pageInset == inset, "unzoomed \(unzoomed), zoomed \(inset), page now \(z.canvas.pageInset), room \(z.canvas.roomForView)")
+
+        // Panning back to the top-left takes the room away.
+        z.canvas.contentOffset = CGPoint(x: -inset.left, y: -inset.top)
+        z.coordinator.scrollViewDidScroll(z.canvas)
+        #expect(z.canvas.roomForView == .zero)
+        #expect(z.canvas.adjustedContentInset == inset, "\(z.canvas.adjustedContentInset) vs \(inset)")
+        withExtendedLifetime(z) {}
+    }
+
+    /// A pan alone never makes room: pulled past the edge, the page springs back as before.
+    @Test func aPanAloneNeverLeavesThePage() throws {
+        let z = try zoomable(saved: SyntheticInk.drawing(writing: "大人十", origin: CGPoint(x: 100, y: 300)))
+        let inset = z.canvas.adjustedContentInset
+        z.canvas.contentOffset = CGPoint(x: -inset.left - 120, y: -inset.top - 90)
+        z.coordinator.scrollViewDidScroll(z.canvas)
+        #expect(z.canvas.roomForView == .zero)
+        withExtendedLifetime(z) {}
+    }
+
     /// The page is laid out again on every scroll. Pulled past its end, it must not grow by the pull, or it never ends.
     @Test(arguments: [1.0, 2.0])
     func pullingPastTheEndDoesNotMakeThePageLonger(zoom: Double) throws {
