@@ -140,6 +140,34 @@ iPad's own readings recorded at the time. The page replaces the five-page test s
 | 85 | a small doodle | a drawing made a card |
 | 86 | a scribble | a scribble made a card |
 
+## One item, many tests
+
+Each item is written in full once, and its parts are then taken apart on the Mac. The strokes of each part (Hanzi,
+Pinyin, meaning) are found on the page, and any part can be left out of a replay. So one written item gives several
+tests, without writing it again:
+
+| Left out | The app should | Example |
+| --- | --- | --- |
+| nothing | read all three parts and make the card | 妈妈 mà ma mom → the tone flagged, the card made |
+| the meaning | fill in the meaning | 妈妈 mà ma → mom |
+| the Pinyin | fill in the Pinyin | 银行 bank → yín háng |
+| the Hanzi | fill in the Hanzi | fù zé responsible for → 负责 |
+| two parts | complete from the one left, or leave it unresolved when it is too little | 长 → cháng or zhǎng: ask |
+
+Parts can also be swapped and changed, to test how the app handles a wrong note. Real handwriting is used throughout,
+since the strokes all come from the page:
+
+| Change | The app should | Example |
+| --- | --- | --- |
+| a tone mark moved to another syllable | flag the tone, offer the right one | 未来 wèi lái → wei lài |
+| a tone mark removed or added | fill it in, or flag the extra one | 学习 xue xi → xué xí |
+| another item's Pinyin | flag the mismatch, not make the card | 茶 + hē |
+| a lookalike Hanzi from another item | catch it from the Pinyin and meaning | 已经 written with 己, 未来 with 末, 太 with 大 |
+| another item's meaning | flag the meaning | 狗 gǒu cat |
+
+The answers for every part are kept for every item, so each version is scored the same way. If an item also needs a
+version that isn't written here, it is made from the ink of the page rather than written again.
+
 ## Timing check
 
 When the page is done, tap **Suggest** once and wait for it to finish. Then open **Cards**, tap **Generate** once, and

@@ -83,3 +83,11 @@ Added 2026-12-28:
   one long page. Pulled off the iPad once, it is replayed on the Mac after every change, with the iPad's own readings
   recorded at the time, so most work can be checked without the iPad. The iPad is still needed for how writing feels,
   screen changes, and new kinds of writing.
+  - **Each item is many tests** (the user, 2026-12-28). Every item is written in full, and any part can be left out of a
+    replay: the meaning (the app fills it in), the Pinyin, or the Hanzi. So 妈妈 mà ma mom is also tested as 妈妈 mà ma, and
+    a Hanzi-and-meaning item also tests filling in the Pinyin. The strokes of each part are found once, and the answers for
+    every part are kept for every item.
+  - **Wrong notes from right ink** (the user, 2026-12-28). The same strokes are recombined into mistakes: tone marks moved
+    to the wrong syllable, removed or added; Pinyin or a meaning taken from another item; a Hanzi swapped for a lookalike
+    from another item (己 for 已, 末 for 未, 大 for 太). Each tests how the app reacts to a wrong note, in real handwriting,
+    with nothing more to write. The page is meant to be the last one written for testing.

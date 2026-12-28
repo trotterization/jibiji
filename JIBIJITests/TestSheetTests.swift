@@ -112,18 +112,19 @@ struct TestSheetTests {
 }
 
 /// Scores the written sheet, when its pages have been pulled from the iPad (scripts/pull-ipad-evidence.sh). Opt-in with
-/// `TEST_RUNNER_JIBIJI_SHEET=1` (reading every page takes a couple of minutes); `TEST_RUNNER_JIBIJI_PAGES=page-14,…`
-/// limits it to the sheet's pages. Writes `ipad/sheet-report.md` beside the repository. Records an issue only when the app
+/// `TEST_RUNNER_JIBIJI_SHEET=1` (reading every page takes a couple of minutes), or `TEST_RUNNER_JIBIJI_SHEET=page` to score
+/// the one-page test list (`TestPage`) instead; `TEST_RUNNER_JIBIJI_PAGES=page-14,…` limits it to the sheet's pages. Writes `ipad/sheet-report.md` beside the repository. Records an issue only when the app
 /// makes a card for a sheet word with the wrong Pinyin, which is a real bug; a word not found is listed, not failed.
 @Suite("Written test sheet (local, opt-in)", .serialized)
 @MainActor
 struct WrittenTestSheetTests {
     nonisolated static var enabled: Bool {
-        ProcessInfo.processInfo.environment["JIBIJI_SHEET"] == "1" && !IPadEvidence.pages.isEmpty
+        ["1", "page"].contains(ProcessInfo.processInfo.environment["JIBIJI_SHEET"]) && !IPadEvidence.pages.isEmpty
     }
 
     @Test(.enabled(if: WrittenTestSheetTests.enabled))
     func theWrittenSheetIsScored() async throws {
+        let sheet = ProcessInfo.processInfo.environment["JIBIJI_SHEET"] == "page" ? TestPage.notes : TestSheet.notes
         let notesFolder = IPadEvidence.folder.appending(path: "Notes")
         let only = ProcessInfo.processInfo.environment["JIBIJI_PAGES"].map { Set($0.split(separator: ",").map(String.init)) }
         var cards: [(page: String, front: String, back: String)] = []
@@ -140,7 +141,7 @@ struct WrittenTestSheetTests {
         var lines = ["# Test sheet score", "", "Written by the local tests. Private: stays beside the repository.", "",
                      "| # | Word | Found | Pinyin | Meaning | Where |", "| --- | --- | --- | --- | --- | --- |"]
         var found = 0, right = 0, meant = 0
-        for note in TestSheet.notes {
+        for note in sheet {
             let card = cards.first { $0.front == note.hanzi }
             let suggested = suggestions.first { $0.text.contains("→ \(note.hanzi) · ") }
             let pinyin = card.map { TestSheet.plain($0.back).hasPrefix(TestSheet.plain(note.pinyin)) }
@@ -157,11 +158,11 @@ struct WrittenTestSheetTests {
             lines.append("| \(note.number) | \(note.hanzi) | \(card != nil || suggested != nil ? "yes" : "**no**") | \(pinyin.map { $0 ? "right" : "**wrong**" } ?? "-") | \(meaning.map { $0 ? "right" : "**wrong**" } ?? "-") | \(where_) |")
         }
         // Cards for no sheet word: a note split in pieces (`hu tou` | `She` | `wei`), a crossed-out word, or a scribble.
-        let words = Set(TestSheet.notes.map(\.hanzi))
+        let words = Set(sheet.map(\.hanzi))
         let extra = cards.filter { !words.contains($0.front) }
         lines += ["", "## Cards for no sheet word (\(extra.count))", ""] + (extra.isEmpty ? ["None."] : extra.map { "- \($0.page): \($0.front) — \($0.back)" })
-        let withMeaning = TestSheet.notes.filter { $0.meaning != nil }.count
-        lines.insert("**\(found) of \(TestSheet.notes.count) words found, \(right) with the right Pinyin, \(meant) of \(withMeaning) with the right meaning, \(extra.count) extra cards.**", at: 4)
+        let withMeaning = sheet.filter { $0.meaning != nil }.count
+        lines.insert("**\(found) of \(sheet.count) words found, \(right) with the right Pinyin, \(meant) of \(withMeaning) with the right meaning, \(extra.count) extra cards.**", at: 4)
         let text = lines.joined(separator: "\n") + "\n"
         try? text.write(to: IPadEvidence.folder.appending(path: "sheet-report.md"), atomically: true, encoding: .utf8)
         print(text)
