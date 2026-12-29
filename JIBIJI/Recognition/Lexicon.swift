@@ -216,9 +216,22 @@ final class Lexicon: @unchecked Sendable {
 
     /// The dictionary's short meaning of a whole word with this reading; nil for names, variants and unlisted phrases.
     func gloss(of hanzi: String, pinyin: String) -> String? {
+        gloss(of: hanzi, pinyin: pinyin, following: 1)
+    }
+
+    /// `following`: how many `see …` cross-references may still be followed (a place like 西安 has only "see 西安市").
+    private func gloss(of hanzi: String, pinyin: String, following: Int) -> String? {
         let key = { (text: String) in text.precomposedStringWithCanonicalMapping.lowercased().filter { !$0.isWhitespace } }
-        let matching = rows(forHanzi: hanzi).filter { key($0.pinyin) == key(pinyin) && !$0.gloss.isEmpty }
+        let all = rows(forHanzi: hanzi).filter { key($0.pinyin) == key(pinyin) }
+        // The meaning a learner means, when the dictionary's first sense is not it (年 nián is "year", not "grain").
+        if !all.isEmpty, let learner = LearnerMeanings.meaning(of: hanzi, pinyin: pinyin) { return learner }
+        let matching = all.filter { !$0.gloss.isEmpty }
         if let real = matching.first(where: { !$0.isReference }) { return real.gloss }
+        // Only for a name or place: a word's `see` points to a different word (大 dài → 大夫 dàifu, a doctor).
+        if matching.isEmpty, following > 0,
+           let target = all.lazy.filter(\.isProperName).compactMap({ Lexicon.reference(in: $0.glosses.first ?? "") }).first {
+            return gloss(of: target.hanzi, pinyin: Lexicon.toneMarked(target.numbered), following: following - 1)
+        }
         // The student wrote these Hanzi, so a name or place (中国), or a word whose only entry has a pronunciation note
         // (部分), still gets its meaning. Never a variant or a cross-reference.
         return matching.first { row in
@@ -553,6 +566,14 @@ final class Lexicon: @unchecked Sendable {
     }
 
     /// `hao3 xiang4` → `hǎoxiàng`. The mark goes on `a` or `e`, on the `o` of `ou`, else on the last vowel.
+    /// The entry a `see 西安市[Xi1 an1 Shi4]` gloss points to (simplified form, when both are given as `繁|简`).
+    static func reference(in gloss: String) -> (hanzi: String, numbered: String)? {
+        guard gloss.hasPrefix("see "), let open = gloss.firstIndex(of: "["), let close = gloss.firstIndex(of: "]"), open < close else { return nil }
+        let forms = gloss[gloss.index(gloss.startIndex, offsetBy: 4)..<open].split(separator: "|")
+        guard let hanzi = forms.last.map(String.init), !hanzi.isEmpty else { return nil }
+        return (hanzi, String(gloss[gloss.index(after: open)..<close]))
+    }
+
     static func toneMarked(_ numbered: String) -> String {
         numbered.split(separator: " ").map { markSyllable(String($0)) }.joined()
     }

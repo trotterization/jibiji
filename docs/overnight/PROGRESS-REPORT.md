@@ -14,7 +14,7 @@ Final report, 11:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG
 
 ### Simulator (iPad Air 11-inch (M4), iOS 27.2)
 
-- **Logic and canvas tests (JIBIJITests):** 443 + 38 pass, none known to fail. The run before today's fixes had 439 passed and 1 "known issue"; see the
+- **Logic and canvas tests (JIBIJITests):** 447 + 38 pass, none known to fail. The run before today's fixes had 439 passed and 1 "known issue"; see the
   fixes below. Four tests are skipped by design: they replay private iPad pages or dump the dictionary, and run only when
   asked for.
 - **UI tests (JIBIJIUITests):** 10 tests. In the final full run, 9 passed and 1 was skipped by design (it runs only on an iPad).
@@ -41,10 +41,14 @@ Final report, 11:30 am Pacific. Details of each change: [CHANGELOG.md](CHANGELOG
 - **`hao xiang`** (written without 好): Suggest offered 好像 hǎoxiàng "to seem like; to look like", and Replace wrote it
   correctly. The card was not made yet, so the first objective is still open. It is item 48 on the new test page.
 - Items 3 to 7 of the list below have not been checked on the iPad yet.
-- **Found by the test page's answers:** when a meaning is left out, the app fills in the dictionary's first sense, which
-  is sometimes not the one a learner means. 给 gěi gets "to; for", 太 tài "highest; greatest", 爱好 àihào "to like…"
-  rather than "hobby", and 西安 gets no meaning (the dictionary only points to 西安市). Not changed yet. A change to which
-  sense is picked affects many cards, so check it with the dictionary dump (`LexiconDumpTests`) first.
+- **Found by the test page's answers, and fixed in the Simulator:** a meaning the student did not write was filled in from
+  the dictionary's first sense, which is often not the one a learner means. For example, 年 nián was "grain", 给 gěi "to; for",
+  and 太 tài "highest; greatest". Places such as 西安 got no meaning at all.
+  - A reviewed list (`LearnerMeanings.swift`) now gives the learner's meaning for 43 common words. Each meaning is built
+    from that word's own dictionary senses, and a test checks this.
+  - A place that only points to another entry (西安 → 西安市) gets that entry's meaning.
+  - The dictionary dump of common words changes in 95 lines: these 43 and about 50 places. The words were reviewed from
+    the 450 most common single characters. Not yet seen on the iPad.
 - **New:** a one-page test list (`docs/testing/test-page.md`, 86 items) replaces the five-page sheet. Once it is written, it
   is pulled once and replayed on the Mac after each change. Each item can also be replayed with a part left out. Its answers
   are checked against the app's dictionary (`TestPageTests`).

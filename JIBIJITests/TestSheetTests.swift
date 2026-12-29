@@ -192,6 +192,11 @@ struct LexiconDumpTests {
             let reading = lexicon.reading(of: hanzi, in: empty)
             let gloss = reading.flatMap { lexicon.gloss(of: hanzi, pinyin: $0.pinyin) } ?? ""
             out += "\(hanzi)\t\(reading?.pinyin ?? "")\t\(gloss)\n"
+            // Every other reading too, as a card gets it when that Pinyin is written: `*` marks these lines.
+            var seen: Set<String> = [reading?.pinyin ?? ""]
+            for row in lexicon.rows(forHanzi: hanzi) where !row.isProperName && seen.insert(row.pinyin).inserted {
+                out += "\(hanzi)\t*\(row.pinyin)\t\(lexicon.gloss(of: hanzi, pinyin: row.pinyin) ?? "")\n"
+            }
         }
         try out.write(toFile: try #require(Self.path), atomically: true, encoding: .utf8)
     }

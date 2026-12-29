@@ -211,3 +211,7 @@ Built with Xcode 27.3 with no compile errors, then tested on an iOS 27.2 Simulat
   copy. Plans: the GoodNotes-style page ideas (`docs/product/plans.md`).
 - **Still flaky in the Simulator:** finger-drawn ink sometimes isn't drawn on screen in `testInkIsSavedAndReopenedAfterRelaunch`,
   though it is saved. Main fails the same way (3 runs in 5), and the dotted paper is not the cause (see the progress report).
+- **Filled-in meanings are the learner's.** When the student writes no meaning, a reviewed list gives 43 common words the
+  sense a learner means: 年 nián "year" not "grain", 给 gěi "to give; for", 太 tài "too; very; extremely". The list is built
+  only from each word's own dictionary senses, and a test checks this. Places that only point elsewhere in the dictionary
+  (西安 → 西安市) now get a meaning. Checked: `LearnerMeaningsTests`, and a dictionary dump diff (95 lines change).

@@ -32,7 +32,8 @@ import Testing
         #expect(lexicon.gloss(of: "院长", pinyin: "yuànzhǎng")?.hasPrefix("chair of a board") == true, "a clause left dangling is dropped")
         #expect(lexicon.gloss(of: "明", pinyin: "míng") == "bright; (of meaning) clear", "meanings that were fine stay as they were")
         #expect(lexicon.gloss(of: "猫", pinyin: "māo")?.hasPrefix("cat") == true)
-        #expect(lexicon.gloss(of: "湖北", pinyin: "Húběi") == nil, "a cross-reference is still not a meaning")
+        // A cross-reference is still not a meaning: a place whose entry only points to another gets that one's meaning.
+        #expect(lexicon.gloss(of: "湖北", pinyin: "Húběi") == "Hubei Province, capital Wuhan")
     }
 
     @Test func numberedTonesBecomeMarks() {
